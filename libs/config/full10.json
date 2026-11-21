@@ -11,7 +11,7 @@
 "tracker": {
   "name": "StateTracker",
   "args": {},
-  "save_as": "full10"
+  "save_as": "full10-10"
 },
 
 "state_keys":[

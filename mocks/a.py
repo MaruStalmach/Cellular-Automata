@@ -1,5 +1,12 @@
 import matplotlib.pyplot as plt
 import numpy as np
+import matplotlib
+
+font = {'family' : 'Lucida Console',
+        'weight' : 'bold',
+        'size'   : 15}
+
+matplotlib.rc('font', **font)
 
 
 dx = 4e-6  # meters
@@ -29,12 +36,12 @@ pd = b * td
 print(pg[0] * t_ratio)
 
 # 1 = p0+p3 +4p p -> [0;0.25]
-p = np.linspace(1e-6, 0.5, 100)
+p = np.linspace(1e-6, 0.25, 100)
 
 # assumption !!!
 # p0 = a*p3
 
-a = np.linspace(1e-6, 10, 100)
+a = np.linspace(1e-6, 8, 100)
 
 # 1 = (a+1)*p3 + 4p => p=(1-(a+1)*p3)/4
 p3 = (1 - 4 * p) / (a + 1)
@@ -54,14 +61,15 @@ ax = fig.add_subplot(projection="3d")
 
 z_plane = 0.8
 
-ax.plot_surface(A, P, D, color="0.75", edgecolor="none", alpha=0.95)
+# ax.plot_surface(A, P, D, color="1", edgecolor="none", alpha=1.0, shade=False, zorder=2)
 ax.contour(
-    A, P, D, levels=[z_plane], colors="black", linewidths=2, zdir="z", offset=z_plane
+    A, P, D, levels=[z_plane], colors="black", linewidths=2, zdir="z", offset=z_plane,zorder=0
 )
+ax.set_zticks([])
 
 ax.set_xlabel("a")
 ax.set_ylabel("p")
-ax.set_zlabel("D*")
+ax.set_zlabel(f"D*={z_plane}")
 
 # ax.set_zlim(z_plane, np.nanmax(D))
 

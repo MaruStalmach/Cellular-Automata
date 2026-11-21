@@ -63,8 +63,8 @@ class CARenderer:
     def __init__(
         self,
         init_state: np.ndarray,
-        width=1000,
-        height=600,
+        width=1500,
+        height=900,
         update_callback: callable = None,
         frame_callback: callable = None,
         gif_callback: callable = None,

@@ -28,6 +28,12 @@
         }
     },
     {
+        "name":"biofilm",
+        "layers":1,
+        "dtype":"np.uint8",
+        "random":false
+    },
+    {
         "name":"Bacteroidaceae",
         "layers":1,
         "dtype":"np.uint8",
@@ -257,6 +263,14 @@
             "target_key" : "substrate",
             "location" : [50,50,9],
             "size" : [10,10,1]
+        }
+    },
+    {
+        "name" : "CreateBiofilm",
+        "args" : {
+            "time_step" : 43200,
+            "bacteria_keys" : ["Bacteroidaceae","Lachnospiraceae","Enterobacteriaceae","Synergistaceae","Prevotellaceae","Ruminococcaceae","Muribaculaceae","Oscillospiraceae","Sutterellaceae","Tannerellaceae","Bifidobacteriaceae","Other_bacteria"],
+            "biofilm_key" : "biofilm"
         }
     }
 ],

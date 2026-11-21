@@ -10,7 +10,8 @@
 
 "tracker": {
   "name": "StateTracker",
-  "args": {}
+  "args": {},
+  "save_as":"pre_screen"
 },
 
 "state_keys":[

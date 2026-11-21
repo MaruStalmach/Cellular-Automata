@@ -13,7 +13,7 @@
   "tracker": {
     "name": "StateTracker",
     "args": {},
-    "save_as" : "bo2-r1"
+    "save_as" : "bo2-r4"
   },
   "state_keys": [
     {
