@@ -304,3 +304,43 @@ def test_rules_get_the_step_context_instead_of_a_state_back_reference():
 
     assert rule.contexts == [StepContext(0, 5), StepContext(1, 5)]
     assert not hasattr(ca.state, "sim")
+
+
+def test_state_for_another_grid_size_is_rejected():
+    # a 2x2x2 state used to be accepted by a 4x4x4 simulation
+    g = Geometry((4, 4, 4), axes="xyz", periodicity="")
+    small = Geometry((2, 2, 2), axes="xyz", periodicity="")
+
+    with pytest.raises(ValueError, match=r"state grid \(2, 2, 2\).*\(4, 4, 4\)"):
+        CellularAutomaton(g, [_CountingRule(g, time_step=1)], state=State(small, cell_keys=["x"]))
+
+
+def test_rule_for_another_grid_size_is_rejected():
+    g = Geometry((4, 4, 4), axes="xyz", periodicity="")
+    small = Geometry((2, 2, 2), axes="xyz", periodicity="")
+
+    with pytest.raises(ValueError, match=r"_CountingRule.*\(2, 2, 2\).*\(4, 4, 4\)"):
+        CellularAutomaton(
+            g,
+            [_CountingRule(g, time_step=1), _CountingRule(small, time_step=1)],
+            state=State(g, cell_keys=["x"]),
+        )
+
+
+def test_rule_for_another_grid_size_is_rejected_without_a_state():
+    g = Geometry((4, 4, 4), axes="xyz", periodicity="")
+    small = Geometry((2, 2, 2), axes="xyz", periodicity="")
+
+    with pytest.raises(ValueError, match=r"_CountingRule.*\(2, 2, 2\)"):
+        CellularAutomaton(g, [_CountingRule(small, time_step=1)])
+
+
+def test_equal_geometries_of_the_same_size_are_accepted():
+    g = Geometry((2, 2, 2), axes="xyz", periodicity="")
+    other = Geometry((2, 2, 2), axes="xyz", periodicity="")
+
+    ca = CellularAutomaton(
+        g, [_CountingRule(other, time_step=1)], state=State(other, cell_keys=["x"])
+    )
+
+    assert ca.state.shape == (2, 2, 2)

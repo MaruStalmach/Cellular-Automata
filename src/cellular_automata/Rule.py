@@ -25,6 +25,10 @@ class Rule(ABC):
     """Base class for rules. Subclasses must implement `apply_state`."""
 
     def __init__(self, geometry: Geometry, time_step: float):
+        if not (np.isfinite(time_step) and time_step > 0):
+            raise ValueError(
+                f"{type(self).__name__}: time_step must be finite and > 0, got {time_step!r}"
+            )
         self.geometry = geometry
         self.dt = time_step
         self.required_keys: list[str] = []

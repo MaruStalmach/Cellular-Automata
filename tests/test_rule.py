@@ -77,3 +77,17 @@ def test_shift_wraps_only_on_periodic_axis():
 def test_shift_handles_offsets_larger_than_one_on_non_periodic_axis():
     assert _shift_of_single_cell("", (2, 0, 0)).tolist() == [1, 0, 0, 0, 0]
     assert _shift_of_single_cell("", (-2, 0, 0)).tolist() == [0, 0, 0, 0, 1]
+
+
+@pytest.mark.parametrize("time_step", [0, -1, -0.5, float("nan"), float("inf")])
+def test_time_step_must_be_finite_and_positive(time_step):
+    # 0 used to give a bare ZeroDivisionError in the scheduler; negatives ran once per step
+    with pytest.raises(ValueError, match="time_step must be finite and > 0"):
+        _NoOpRule(Geometry((3, 3, 3), axes="xyz", periodicity=""), time_step=time_step)
+
+
+@pytest.mark.parametrize("time_step", [1, 0.01, np.float32(30)])
+def test_positive_time_steps_are_accepted(time_step):
+    rule = _NoOpRule(Geometry((3, 3, 3), axes="xyz", periodicity=""), time_step=time_step)
+
+    assert rule.dt == time_step
