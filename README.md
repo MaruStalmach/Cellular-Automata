@@ -54,7 +54,7 @@ The `periodicity` setting specifies which axes wrap around:
 - `"z"` — only z is periodic.
 - `""` — all axes are non-periodic.
 
-Any other letter (e.g. `"true"`) raises an error.
+Every letter must name one of the grid's axes, so `"true"`, or `"z"` on a 2D grid, raises an error.
 
 ### State
 

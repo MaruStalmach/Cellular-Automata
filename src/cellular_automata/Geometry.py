@@ -11,7 +11,7 @@ class Geometry:
     Args:
         size (tuple[int, ...]): Spatial dimensions of the grid (e.g., (10, 10) or (10, 10, 10))
         axes (str): String identifier for each axis (e.g., "xy" or "xyz")
-        periodicity (str): String indicating which axes have periodic (wrapping) boundaries (e.g., "xy" means both x and y wrap)
+        periodicity (str): Axes with periodic (wrapping) boundaries (e.g., "xy" means both x and y wrap); every letter must be one of `axes`, otherwise ValueError
     """
 
     def __init__(

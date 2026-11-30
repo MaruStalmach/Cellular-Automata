@@ -93,3 +93,9 @@ def test_periodicity_letters_from_the_axes_are_accepted(periodicity):
 def test_axes_need_one_letter_per_dimension(size, axes):
     with pytest.raises(ValueError, match="one letter per dimension"):
         Geometry(size, axes=axes, periodicity="")
+
+
+def test_periodicity_must_name_an_axis_of_the_grid():
+    # "z" is a known letter but a 2D grid has no z axis
+    with pytest.raises(ValueError, match="periodicity 'z' has letters 'z' not in axes 'xy'"):
+        Geometry((3, 3), axes="xy", periodicity="z")

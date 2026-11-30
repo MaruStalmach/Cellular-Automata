@@ -61,6 +61,8 @@ class Diffusion(Rule):
             raise ValueError(f"Diffusion: a must not be -1{where} (p3 = (1 - 4p) / (a + 1))")
         p3 = (1 - 4 * p) / (a + 1)
         probabilities = [a * p3, p, p, p3, p, p]
+        # p3 * (a + 1) + 4p == 1 by construction (and NaN already fails >= 0), so the
+        # sum check is only a guard against future changes to this formula
         if not (all(value >= 0 for value in probabilities) and np.isclose(sum(probabilities), 1)):
             raise ValueError(
                 f"Diffusion: direction probabilities{where} {probabilities} must all be >= 0 "
