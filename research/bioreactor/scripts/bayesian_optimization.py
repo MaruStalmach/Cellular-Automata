@@ -6,10 +6,18 @@ improvement under a Gaussian process. The GP works on the search box scaled to t
 cube and on standardised scores, and fits its length scale and noise by maximum
 likelihood on a grid, so the RMSE's size doesn't matter.
 
-Each simulation writes `configs/screening_runs/<config>_<run_no>_seed<seed>.json`. The
-results CSV is resumed if it exists; the settings that change what its scores mean
-(base config and its hash, bioreactor, seeds, radius, ...) are stored next to it in
-`<results>.settings.json`, and a resume with other settings is refused.
+With few points in 10 dimensions the GP can't learn much: the usual rule of thumb is
+about 2 * d initial points (20 for the 10 coefficients here), more than the default
+`--initial-runs`.
+
+Each simulation writes
+`configs/screening_runs/<results stem>/<config>_<run_no>_seed<seed>.json`, so runs with
+different `--results` don't overwrite each other's configs. The results CSV records how
+each point was chosen (`method`: baseline, sobol or ei) and is resumed if it exists;
+the settings that change what its scores mean (base config and its hash, bioreactor,
+seeds, radius, ...) are stored next to it in `<results>.settings.json`, and a resume
+with other settings is refused. A resumed run proposes the same points as one that was
+never interrupted.
 """
 
 import argparse
@@ -75,7 +83,7 @@ def load_results(path: Path = RESULTS_PATH) -> pd.DataFrame:
         return pd.DataFrame()
     results = pd.read_csv(path)
     value_columns = [f"x{i}" for i in range(len(SELECTED_PAIRS))]
-    required = {"run_no", "rmse", "config_path", *value_columns}
+    required = {"run_no", "method", "rmse", "config_path", *value_columns}
     if not required.issubset(results.columns):
         raise ValueError(f"{path} is missing BO columns.")
     return results
@@ -89,9 +97,12 @@ def save_result(
     path: Path = RESULTS_PATH,
     rmse_sd: float = 0.0,
     seeds: int = 1,
+    method: str = "ei",
 ) -> None:
+    """Append one scored point; `method` is how it was chosen: baseline, sobol or ei."""
     row = {
         "run_no": run_no,
+        "method": method,
         "rmse": rmse,
         "config_path": config_path,
         "rmse_sd": rmse_sd,
@@ -113,7 +124,10 @@ def rbf_kernel(left: np.ndarray, right: np.ndarray, length_scale: float) -> np.n
 # Hyperparameter grids for the GP. Inputs are scaled to the unit cube of the search box
 # (see `propose`), whose diagonal is sqrt(10) ~ 3.2 for 10 coefficients, and the scores
 # are standardised, so the signal variance is 1 and the noise variance is a fraction of it.
-LENGTH_SCALES = np.geomspace(0.05, 20.0, 40)
+# The shortest length scale, 0.2, is about the spacing of the closest points in the cube:
+# shorter ones let the GP explain a few points in 10 dimensions as white noise, which
+# makes every point away from the data look equally promising.
+LENGTH_SCALES = np.geomspace(0.2, 20.0, 40)
 NOISE_VARIANCES = np.geomspace(1e-6, 1.0, 25)
 
 
@@ -179,7 +193,11 @@ def fit_gp(observations: np.ndarray, scores: np.ndarray) -> GaussianProcess:
 def expected_improvement(
     candidates: np.ndarray, observations: np.ndarray, scores: np.ndarray
 ) -> np.ndarray:
-    """Expected improvement (in score units) over the lowest observed score."""
+    """Expected improvement (in score units) over the lowest observed score.
+
+    The incumbent is the lowest observed (noisy) score, not the lowest posterior mean, so
+    a point that scored low by chance makes improvement look harder to reach.
+    """
     mean, standard_deviation = fit_gp(observations, scores).predict(candidates)
     improvement = np.min(scores) - mean
     z_score = improvement / standard_deviation
@@ -215,19 +233,25 @@ def run_trial(
     seeds: tuple[int, ...] = (RANDOM_SEED,),
     config_name: str = BASE_CONFIG,
     results_path: Path = RESULTS_PATH,
+    method: str = "ei",
 ) -> float:
     """Score one point: the mean RMSE over one simulation per seed.
 
     Every trial uses the same seeds (common random numbers), so RMSE differences come
     from the interactions; more seeds average out more of the simulation noise. Each seed
-    gets its own config, `<config>_<run_no>_seed<seed>.json`; the CSV names the first.
+    gets its own config, `screening_runs/<results stem>/<config>_<run_no>_seed<seed>.json`;
+    the CSV names the first.
     """
     interactions = interactions_from_vector(base_interactions, values)
     scores = []
     config_paths = []
     for seed in seeds:
         config_path = save_screening_config(
-            interactions, f"{run_no}_seed{seed}", config_name=config_name, seed=seed
+            interactions,
+            f"{run_no}_seed{seed}",
+            config_name=config_name,
+            seed=seed,
+            run_dir=results_path.stem,
         )
         config_paths.append(config_path)
         ca_sim, _ = parse_json(config_path)
@@ -243,6 +267,7 @@ def run_trial(
         path=results_path,
         rmse_sd=rmse_sd,
         seeds=len(scores),
+        method=method,
     )
     print(
         f"run {run_no}: RMSE={rmse:.6f}"
@@ -262,10 +287,12 @@ def run_settings(args: argparse.Namespace) -> dict:
     `--initial-runs` and `--bo-runs` only decide how many points are scored, so a run can
     be resumed with more of them.
     """
-    config_bytes = (CONFIGS_DIR / f"{args.config}.json").read_bytes()
+    with open(CONFIGS_DIR / f"{args.config}.json", encoding="utf-8") as file:
+        # canonical JSON, so reformatting the file doesn't change the hash
+        canonical = json.dumps(json.load(file), sort_keys=True)
     settings = {
         "config": args.config,
-        "config_sha256": hashlib.sha256(config_bytes).hexdigest(),
+        "config_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
         "bio_number": args.bio_number,
         "seed": args.seed,
         "seeds": args.seeds,
@@ -359,9 +386,8 @@ def main(argv=None) -> None:
     base_interactions = load_interactions(args.config)
     baseline = vector_from_interactions(base_interactions)
     real_data = get_real_data(bio_number=args.bio_number)
-    rng = np.random.default_rng(args.seed)
 
-    def trial(run_no, point):
+    def trial(run_no, point, method):
         run_trial(
             run_no,
             point,
@@ -370,12 +396,13 @@ def main(argv=None) -> None:
             seeds=seeds,
             config_name=args.config,
             results_path=args.results,
+            method=method,
         )
 
     results = load_results(args.results)
     check_or_save_settings(run_settings(args), args.results, resuming=not results.empty)
     if results.empty:
-        trial(0, baseline)
+        trial(0, baseline, "baseline")
         results = load_results(args.results)
 
     value_columns = [f"x{i}" for i in range(len(SELECTED_PAIRS))]
@@ -384,21 +411,28 @@ def main(argv=None) -> None:
     lower = np.maximum(VALUE_BOUNDS[0], baseline - args.radius)
     upper = np.minimum(VALUE_BOUNDS[1], baseline + args.radius)
 
-    # One Sobol sequence for all initial points (run 0 is the baseline). A resumed run
-    # skips the points it already scored, so it continues the same sequence.
+    # One Sobol sequence for all initial points. A resumed run skips the Sobol points it
+    # already scored, so it continues the same sequence (also when --initial-runs grew
+    # after EI points were scored).
     sampler = qmc.Sobol(d=len(SELECTED_PAIRS), scramble=True, seed=args.seed)
-    already_drawn = min(len(results) - 1, args.initial_runs)
-    if already_drawn > 0:  # scipy's fast_forward(0) fails on a new sampler
-        sampler.fast_forward(already_drawn)
+    sobol_drawn = int((results["method"] == "sobol").sum())
+    if sobol_drawn > 0:  # scipy's fast_forward(0) fails on a new sampler
+        sampler.fast_forward(sobol_drawn)
 
     while len(results) < args.initial_runs + args.bo_runs + 1:
-        if len(results) < args.initial_runs + 1:
-            point = qmc.scale(sampler.random(1), lower, upper)[0]
-        else:
-            point = propose(values, scores, lower, upper, rng)
-
         run_no = int(results["run_no"].max()) + 1
-        trial(run_no, point)
+        if sobol_drawn < args.initial_runs:
+            point = qmc.scale(sampler.random(1), lower, upper)[0]
+            sobol_drawn += 1
+            method = "sobol"
+        else:
+            # candidates seeded per run, so a resumed run proposes what an
+            # uninterrupted one would have
+            rng = np.random.default_rng([args.seed, run_no])
+            point = propose(values, scores, lower, upper, rng)
+            method = "ei"
+
+        trial(run_no, point, method)
         results = load_results(args.results)
         values = results[value_columns].to_numpy(dtype=float)
         scores = results["rmse"].to_numpy(dtype=float)
