@@ -79,8 +79,9 @@ class Diffusion(Rule):
         self.rolls.fill(0)
         if self.biofilm_key is not None:
             particle_mask = source == 1
-            bio_mask = biofilm_source == 1
-            # broadcast to 4d shape
+            # a cell is biofilm when any layer of the biofilm key is 1
+            bio_mask = self._cell_mask(biofilm_source == 1)
+            # broadcast over the 6 direction slots
             bio_mask = bio_mask[..., None]
             particle_in_bio = particle_mask & bio_mask
             particle_out_bio = particle_mask & (~bio_mask)
