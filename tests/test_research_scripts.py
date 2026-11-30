@@ -61,7 +61,7 @@ def test_bayesian_optimization_seeds_every_trial_through_the_config(monkeypatch,
 
     for run_no in (1, 2):
         try:
-            bo.run_trial(run_no, values=None, base_interactions={}, real_data=None)
+            bo.run_trial(run_no, values=None, base_interactions={}, real_data=None, method="ei")
         except _StopTrial:
             pass
 
@@ -240,7 +240,13 @@ def test_bo_trial_scores_the_mean_over_its_seeds(monkeypatch, tmp_path):
     results = tmp_path / "bo.csv"
 
     score = bo.run_trial(
-        3, np.zeros(len(bo.SELECTED_PAIRS)), {}, None, seeds=(7, 8, 9), results_path=results
+        3,
+        np.zeros(len(bo.SELECTED_PAIRS)),
+        {},
+        None,
+        seeds=(7, 8, 9),
+        results_path=results,
+        method="ei",
     )
 
     assert used_seeds == [7, 8, 9]
@@ -582,7 +588,9 @@ def test_resume_continues_with_the_same_settings_and_more_runs(monkeypatch, tmp_
 def test_resume_refuses_results_without_settings(monkeypatch, tmp_path):
     results = tmp_path / "bo.csv"
     bo, points = _fake_bo_main(monkeypatch, tmp_path)
-    bo.save_result(0, np.zeros(len(bo.SELECTED_PAIRS)), 0.2, "x.json", path=results)
+    bo.save_result(
+        0, np.zeros(len(bo.SELECTED_PAIRS)), 0.2, "x.json", path=results, method="baseline"
+    )
 
     with pytest.raises(SystemExit, match="no run settings"):
         bo.main(["--results", str(results)])
@@ -612,6 +620,7 @@ def test_bo_trial_writes_one_config_per_seed_and_results_file(monkeypatch, tmp_p
             (7, 8),
             config_name="screen",
             results_path=tmp_path / f"{name}.csv",
+            method="ei",
         )
 
     runs = tmp_path / "configs" / "screening_runs"

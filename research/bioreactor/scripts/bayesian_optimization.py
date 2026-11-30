@@ -97,7 +97,8 @@ def save_result(
     path: Path = RESULTS_PATH,
     rmse_sd: float = 0.0,
     seeds: int = 1,
-    method: str = "ei",
+    *,
+    method: str,
 ) -> None:
     """Append one scored point; `method` is how it was chosen: baseline, sobol or ei."""
     row = {
@@ -124,9 +125,12 @@ def rbf_kernel(left: np.ndarray, right: np.ndarray, length_scale: float) -> np.n
 # Hyperparameter grids for the GP. Inputs are scaled to the unit cube of the search box
 # (see `propose`), whose diagonal is sqrt(10) ~ 3.2 for 10 coefficients, and the scores
 # are standardised, so the signal variance is 1 and the noise variance is a fraction of it.
-# The shortest length scale, 0.2, is about the spacing of the closest points in the cube:
-# shorter ones let the GP explain a few points in 10 dimensions as white noise, which
-# makes every point away from the data look equally promising.
+# The shortest length scale is 0.2. Points in the 10-D cube are much further apart than
+# that (median nearest-neighbour distance ~0.7-1 for 6-21 Sobol points), so at the floor
+# the GP is still close to white noise between observations. What the floor does is keep
+# each observation correlated with its surroundings out to ~0.2, so expected improvement
+# searches locally around the best point instead of being flat everywhere away from the
+# data, which is what shorter length scales gave with few points.
 LENGTH_SCALES = np.geomspace(0.2, 20.0, 40)
 NOISE_VARIANCES = np.geomspace(1e-6, 1.0, 25)
 
@@ -233,7 +237,8 @@ def run_trial(
     seeds: tuple[int, ...] = (RANDOM_SEED,),
     config_name: str = BASE_CONFIG,
     results_path: Path = RESULTS_PATH,
-    method: str = "ei",
+    *,
+    method: str,
 ) -> float:
     """Score one point: the mean RMSE over one simulation per seed.
 
