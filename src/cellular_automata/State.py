@@ -11,21 +11,31 @@ def _fit_problem(values: np.ndarray, dtype: np.dtype) -> str | None:
     Only integer dtypes are checked: float keys keep NaN, inf and float overflow,
     and bool keys store any non-zero value as True. Floats are truncated toward
     zero by the cast (2.7 -> 2, -0.9 -> 0), so they fit when their truncated
-    values are in range; NaN and infinities never fit. Sources that always fit
-    (e.g. bool or uint8 into uint8) are not scanned, so those writes cost nothing.
+    values are in range; NaN and infinities never fit. Complex values never fit.
     """
-    if dtype.kind not in "iu" or values.size == 0 or np.can_cast(values.dtype, dtype, "safe"):
+    if dtype.kind not in "iu" or values.size == 0:
         return None
+    # performance shortcut only: a source that can always be cast safely (e.g. bool
+    # or uint8 into uint8) can't be out of range, so the scan below is skipped
+    if np.can_cast(values.dtype, dtype, "safe"):
+        return None
+    if values.dtype.kind == "c":
+        return "complex values"
     if values.dtype.kind not in "biuf":
         return None
     # min/max propagate NaN, so they also find NaN and infinities in one pass each
     low, high = values.min(), values.max()
+    info = np.iinfo(dtype)
     if values.dtype.kind == "f":
         if not (np.isfinite(low) and np.isfinite(high)):
             return "NaN or infinite values"
         low, high = np.trunc(low), np.trunc(high)
-    info = np.iinfo(dtype)
-    if low < info.min or high > info.max:
+        # compare in float: float(info.max) rounds up to 2**63 for int64, so test
+        # against the first value past the range, which floats represent exactly
+        out_of_range = bool(low < float(info.min) or high >= float(info.max) + 1)
+    else:
+        out_of_range = bool(low < info.min or high > info.max)
+    if out_of_range:
         return f"values {low}..{high}, which don't fit its dtype {dtype} ({info.min}..{info.max})"
     return None
 
@@ -156,17 +166,22 @@ class State:
         arr = np.asarray(new_data)
         # required_shape = tuple(self.geometry.size) + (len(self.keys),)
 
+        # check every key before replacing any, so a bad slice leaves the state as it was
+        slices: dict[str, np.ndarray] = {}
         arr_cnt = 0
         for key_cnt, key in enumerate(self.keys):
-            kd = self.key_dtypes.get(key, self.dtype)
             layers = self.key_layers[key_cnt]
-            # stack multiple layer keys
-            if layers > 1:
-                # the layers are already the last axis; np.stack would iterate the first
-                self._data[key] = arr[..., arr_cnt : arr_cnt + layers].astype(kd)
-            else:
-                self._data[key] = arr[..., arr_cnt].astype(kd).copy()
+            # the layers are already the last axis; np.stack would iterate the first
+            part = arr[..., arr_cnt : arr_cnt + layers] if layers > 1 else arr[..., arr_cnt]
+            problem = _fit_problem(part, np.dtype(self.key_dtypes.get(key, self.dtype)))
+            if problem is not None:
+                raise ValueError(
+                    f"cannot set data for key '{key}': {problem}; it would wrap around"
+                )
+            slices[key] = part
             arr_cnt += layers
+        for key, part in slices.items():
+            self._data[key] = part.astype(self.key_dtypes.get(key, self.dtype))
 
     @property
     def shape(self) -> tuple[int, ...]:
