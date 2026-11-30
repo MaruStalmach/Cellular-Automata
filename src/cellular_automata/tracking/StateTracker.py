@@ -1,11 +1,15 @@
 import json
+import warnings
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 
+import cellular_automata.neighbourhoods  # noqa: F401  (registers the neighbourhoods)
 from cellular_automata.Geometry import Geometry
-from cellular_automata.registry import register_tracker
+from cellular_automata.Neighbourhood import Neighbourhood
+from cellular_automata.neighbourhoods.MooreNeighbourhood import MooreNeighbourhood
+from cellular_automata.registry import NEIGHBOURHOODS, register_tracker
 from cellular_automata.State import State
 
 
@@ -14,7 +18,8 @@ class StateTracker:
     """Records the chosen keys of a run, every `record_every` steps.
 
     The first and last step are always recorded; `steps` lists the step number of
-    each recorded frame.
+    each recorded frame. Lookups (`frame`, `to_state`, `to_renderer_frame`) take a
+    simulation step number, not a frame index; -1 means the last recorded frame.
     """
 
     def __init__(self, keys: list[str], record_every: int = 1) -> None:
@@ -68,6 +73,35 @@ class StateTracker:
 
         return tuple(spatial_shape)
 
+    @staticmethod
+    def _neighbourhood_name(geometry: Geometry) -> str | None:
+        """The registry name of the geometry's neighbourhood class, or None if unregistered."""
+        neighbourhood_class = type(geometry.neighbourhood)
+        for name in NEIGHBOURHOODS.names():
+            if NEIGHBOURHOODS.get(name) is neighbourhood_class:
+                return name
+        return None
+
+    @staticmethod
+    def _load_neighbourhood(metadata: dict) -> Neighbourhood:
+        """Rebuild the saved neighbourhood; Moore if it can't be.
+
+        Files saved before the neighbourhood was recorded have no entry and were
+        Moore. A neighbourhood that wasn't registered when saved (None) or isn't
+        registered now also gives Moore, with a warning, so the file still loads.
+        """
+        if "geometry_neighbourhood" not in metadata:
+            return MooreNeighbourhood()
+        name = metadata["geometry_neighbourhood"]
+        if name is None or name not in NEIGHBOURHOODS.names():
+            reason = "was not registered" if name is None else f"'{name}' is not registered"
+            warnings.warn(
+                f"the saved neighbourhood {reason}; the geometry uses MooreNeighbourhood",
+                stacklevel=3,
+            )
+            return MooreNeighbourhood()
+        return NEIGHBOURHOODS.get(name)()
+
     def record_step(self, state: State, step_no: int, final: bool = False) -> None:
         """Record `state` if `step_no` is a multiple of `record_every`, or if `final`.
 
@@ -99,6 +133,9 @@ class StateTracker:
             "geometry_size": list(self.geometry.size) if self.geometry else None,
             "geometry_axes": self.geometry.axes if self.geometry else None,
             "geometry_periodicity": self.geometry.periodicity if self.geometry else "",
+            "geometry_neighbourhood": (
+                self._neighbourhood_name(self.geometry) if self.geometry else None
+            ),
             "keys": list(self.history.keys()),
             "key_layers": [self.key_layers.get(key, 1) for key in self.history],
             "seed": self.seed,
@@ -117,7 +154,12 @@ class StateTracker:
         return self.history
 
     @classmethod
-    def load(cls, filename: str = "tracked_simulation") -> "StateTracker":
+    def load(cls, filename: str) -> "StateTracker":
+        """Load a file written by `save()`; `filename` resolves the same way.
+
+        There is no default name: `save()` with no name adds a timestamp, so the
+        file it wrote can't be guessed.
+        """
         file_path = cls._normalize_file_path(filename)
 
         with np.load(file_path) as loaded:
@@ -145,6 +187,8 @@ class StateTracker:
                 axes=metadata.get("geometry_axes")
                 or cls._default_axes(len(metadata["geometry_size"])),
                 periodicity=metadata.get("geometry_periodicity", ""),
+                # files saved before the neighbourhood was recorded used Moore
+                neighbourhood=cls._load_neighbourhood(metadata),
             )
 
             tracker.key_layers = {
@@ -156,8 +200,27 @@ class StateTracker:
 
         return tracker
 
+    def frame_index(self, step_no: int = -1) -> int:
+        """Position in the history of the frame recorded at simulation step `step_no`.
+
+        -1 means the last recorded frame. Raises ValueError if the step wasn't recorded
+        (with `record_every > 1` most steps aren't).
+        """
+        if not self.steps:
+            raise ValueError("the tracker has no recorded frames")
+        if step_no == -1:
+            return len(self.steps) - 1
+        try:
+            return self.steps.index(step_no)
+        except ValueError:
+            raise ValueError(
+                f"step {step_no} was not recorded; the recorded steps are {self.steps}"
+            ) from None
+
     def frame(self, step_no: int = -1) -> dict[str, np.ndarray]:
-        return {key: values[step_no].copy() for key, values in self.history.items()}
+        """The tracked arrays recorded at simulation step `step_no` (-1: the last)."""
+        index = self.frame_index(step_no)
+        return {key: values[index].copy() for key, values in self.history.items()}
 
     def to_state(
         self,
@@ -232,6 +295,15 @@ class StateTracker:
 
 
 class TrackedStatePlayback:
+    """Steps through a tracker's recorded frames, e.g. for a replay.
+
+    `step_no` is the simulation step to start at (it must have been recorded; -1 is
+    the last frame) and is updated to the step currently shown. `stride` counts
+    recorded frames, not simulation steps: each call advances `stride` frames, so
+    `stride=1` shows every recorded frame whatever `record_every` was. Playback stops
+    on the last frame.
+    """
+
     def __init__(
         self,
         tracker: StateTracker,
@@ -241,19 +313,21 @@ class TrackedStatePlayback:
         periodicity: str = "",
         stride: int = 1,
     ) -> None:
+        if stride < 1:
+            raise ValueError(f"stride must be at least 1, got {stride}")
         self.tracker = tracker
-        self.step_no = step_no
+        self._frame_index = tracker.frame_index(step_no)
+        self.step_no = tracker.steps[self._frame_index]
         self.geometry = geometry
         self.axes = axes
         self.periodicity = periodicity
-        self.state = tracker.to_state(step_no, geometry, axes, periodicity)
+        self.state = tracker.to_state(self.step_no, geometry, axes, periodicity)
         self.stride = stride
 
     def __call__(self, step: bool = True) -> np.ndarray:
         if step:
-            self.step_no = min(
-                self.step_no + self.stride, len(next(iter(self.tracker.history.values()))) - 1
-            )
+            self._frame_index = min(self._frame_index + self.stride, len(self.tracker.steps) - 1)
+            self.step_no = self.tracker.steps[self._frame_index]
 
         self.state = self.tracker.to_state(self.step_no, self.geometry, self.axes, self.periodicity)
         return self.tracker.to_renderer_frame(self.step_no)
