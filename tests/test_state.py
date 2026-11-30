@@ -324,3 +324,38 @@ def test_writes_to_float_keys_are_not_range_checked():
 
     assert np.isnan(state["a"][0, 0])
     assert state["a"][0, 1] == -1.0
+
+
+def test_float_values_just_past_int64_raise():
+    # 2**63 compared as float64 equals float(int64 max), so it used to pass and wrap
+    geometry = Geometry((2, 2), axes="xy", periodicity="")
+    state = State(geometry, cell_keys=["a"], key_dtypes={"a": np.int64})
+
+    with pytest.raises(ValueError, match="don't fit its dtype int64"):
+        state["a"] = np.full((2, 2), 2.0**63)
+    state["a"] = np.full((2, 2), -(2.0**63))
+    assert state["a"].min() == np.iinfo(np.int64).min
+
+
+def test_complex_writes_to_an_integer_key_raise():
+    # 300+1j used to be stored as 44 in a uint8 key
+    state = _uint8_state()
+
+    with pytest.raises(ValueError, match="key 'a'.*complex values"):
+        state["a"] = np.full((2, 2), 300 + 1j)
+
+
+def test_data_setter_rejects_values_that_do_not_fit_and_changes_nothing():
+    geometry = Geometry((2, 2), axes="xy", periodicity="")
+    state = State(geometry, cell_keys=["a", "b"], key_layers=[1, 5])
+    new = np.zeros((2, 2, 6), dtype=np.int64)
+    new[..., 0] = 3
+    new[0, 0, 5] = 256  # a layer of 'b'
+
+    with pytest.raises(ValueError, match="key 'b'.*don't fit its dtype uint8"):
+        state.data = new
+    assert state["a"].sum() == 0 and state["b"].sum() == 0
+
+    new[0, 0, 5] = 255
+    state.data = new
+    assert state["a"].sum() == 12 and state["b"][0, 0, 4] == 255
