@@ -259,3 +259,16 @@ def test_inoculation_box_touching_the_far_corner_is_accepted():
     state = rule.apply_state(State(geometry, cell_keys=["s"]), CTX)
 
     assert state["s"].sum() == 8
+
+
+@pytest.mark.parametrize("callback_type", [Callback, ReduceCallback])
+def test_callbacks_reject_a_list_of_keys(callback_type):
+    # a list used to be accepted and then fail with TypeError on the first frame
+    geometry = Geometry((3, 3), axes="xy", periodicity="")
+    state = State(geometry, cell_keys=["alive", "s"], key_layers=[1, 4])
+    sim = CellularAutomaton(geometry, [GameOfLife3D(geometry, time_step=1)], state=state, seed=1)
+
+    with pytest.raises(
+        TypeError, match=f"{callback_type.__name__} shows one key.*MultiKeyCallback"
+    ):
+        callback_type(["alive", "s"], sim)

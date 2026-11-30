@@ -8,6 +8,9 @@ from cellular_automata.Sim import CellularAutomaton
 class Callback:
     """A class to generalize update_callback functions used for rendering"""
 
+    # only MultiKeyCallback takes a list of keys
+    _accepts_many_keys = False
+
     def __init__(
         self,
         key_to_display: str,
@@ -17,6 +20,11 @@ class Callback:
         if not isinstance(sim_obj_reference, CellularAutomaton):
             raise TypeError(
                 f"Callback needs a CellularAutomaton, got {type(sim_obj_reference).__name__}"
+            )
+        if not isinstance(key_to_display, str) and not self._accepts_many_keys:
+            raise TypeError(
+                f"{type(self).__name__} shows one key, got {key_to_display!r}; "
+                "use MultiKeyCallback for several keys"
             )
         self.key = key_to_display
         self.sim = sim_obj_reference
@@ -68,6 +76,8 @@ class ReduceCallback(Callback):
 
 @register_callback
 class MultiKeyCallback(Callback):
+    _accepts_many_keys = True
+
     def __init__(self, keys_to_display, sim_obj_reference, step_stride=1):
         super().__init__(keys_to_display, sim_obj_reference, step_stride)
         self.callbacks = []
