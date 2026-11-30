@@ -22,12 +22,13 @@ class BioreactorBiofilmDetachment(Rule):
 
     def apply_state(self, state: State, ctx: StepContext | None = None) -> State:
         biofilm_grid = state[self.target_key].copy()
-        total_layers = biofilm_grid.shape[-1]
-
-        z_indices = np.arange(total_layers)
+        z_indices = np.arange(self.geometry.size[-1])
         # chooses the chance of detachment based on the distance from the wall of the gut
         # TODO: check the distance to the wall at both sides
         chance_detachment = np.clip(self.detachment_probability * (z_indices**2), 0.0, 1.0)
+        if biofilm_grid.ndim == self.geometry.ndim + 1:
+            # layered key: z is the second-to-last axis, each layer detaches on its own
+            chance_detachment = chance_detachment[:, None]
 
         chances = self.rng.random(biofilm_grid.shape)
 

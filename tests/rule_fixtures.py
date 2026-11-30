@@ -1,4 +1,9 @@
-"""Each built-in rule with the keys (and layers) it uses, shared by the rule tests."""
+"""Each built-in rule with the keys (and layers) it uses, shared by the rule tests.
+
+The "-layered" entries give species and biofilm keys several layers (BUG-14).
+BiofilmDetachment is not layer-aware yet (layered keys crash it; PR #68 rewrites it)
+and SpeciesInteraction rejects layered species keys, so neither has one.
+"""
 
 import numpy as np
 
@@ -103,6 +108,45 @@ def species_rules(geometry):
             ["substrate", "biofilm"],
             [6, 1],
         ),
+        (
+            AntibioticEffect(
+                geometry,
+                time_step=1,
+                bacteria_keys=species,
+                biofilm_key="biofilm",
+                effectiveness=[0.5, 0.5],
+                base_prob=0.001,
+            ),
+            ["A", "B", "biofilm"],
+            [2, 2, 2],
+        ),
+        (
+            BacteriaDecay(geometry, time_step=1, target_keys=species, decay_probability=0.5),
+            species,
+            [2, 2],
+        ),
+        (
+            BacteriaGrowth(geometry, time_step=1, bacteria_keys=species, substrate_key="substrate"),
+            ["A", "B", "substrate"],
+            [2, 2, 6],
+        ),
+        (
+            Utilization(geometry, time_step=1, bacteria_keys=species, substrate_key="substrate"),
+            ["A", "B", "substrate"],
+            [2, 2, 6],
+        ),
+        (
+            BioreactorBiofilmDetachment(
+                geometry, time_step=1, biofilm_key="biofilm", detachment_rate=0.5, scaling=1.0
+            ),
+            ["biofilm"],
+            [2],
+        ),
+        (
+            Diffusion(geometry, time_step=1, a=7.4, p=0.07, biofilm_key="biofilm"),
+            ["substrate", "biofilm"],
+            [6, 2],
+        ),
     ]
 
 
@@ -116,6 +160,12 @@ RULE_IDS = [
     "SpeciesInteraction",
     "Diffusion",
     "Diffusion-biofilm",
+    "AntibioticEffect-layered",
+    "BacteriaDecay-layered",
+    "BacteriaGrowth-layered",
+    "Utilization-layered",
+    "BioreactorBiofilmDetachment-layered",
+    "Diffusion-biofilm-layered",
 ]
 
 
@@ -144,7 +194,24 @@ def other_rules(geometry):
             ["substrate"],
             [6],
         ),
+        (
+            CreateBiofilm(geometry, time_step=1, biofilm_key="biofilm", bacteria_keys=["A", "B"]),
+            ["biofilm", "A", "B"],
+            [2, 2, 2],
+        ),
+        (
+            GutDrift(geometry, time_step=1, drift_speed=1, species_keys=["A", "B"]),
+            ["floating_bacteria", "A", "B"],
+            [2, 2, 2],
+        ),
     ]
 
 
-OTHER_RULE_IDS = ["GameOfLife3D", "CreateBiofilm", "GutDrift", "Inoculation"]
+OTHER_RULE_IDS = [
+    "GameOfLife3D",
+    "CreateBiofilm",
+    "GutDrift",
+    "Inoculation",
+    "CreateBiofilm-layered",
+    "GutDrift-layered",
+]
