@@ -5,19 +5,29 @@ import numpy as np
 from cellular_automata.Geometry import Geometry
 
 
-def _check_fits(key: str, values: np.ndarray, dtype: np.dtype) -> None:
-    """Raise ValueError if integer `values` would wrap around when cast to `dtype`."""
-    if values.size == 0 or not np.issubdtype(dtype, np.integer):
-        return
-    if not (np.issubdtype(values.dtype, np.integer) or np.issubdtype(values.dtype, np.bool_)):
-        return
-    info = np.iinfo(dtype)
+def _fit_problem(values: np.ndarray, dtype: np.dtype) -> str | None:
+    """Why `values` can't be cast to the integer `dtype` without wrapping, or None if they can.
+
+    Only integer dtypes are checked: float keys keep NaN, inf and float overflow,
+    and bool keys store any non-zero value as True. Floats are truncated toward
+    zero by the cast (2.7 -> 2, -0.9 -> 0), so they fit when their truncated
+    values are in range; NaN and infinities never fit. Sources that always fit
+    (e.g. bool or uint8 into uint8) are not scanned, so those writes cost nothing.
+    """
+    if dtype.kind not in "iu" or values.size == 0 or np.can_cast(values.dtype, dtype, "safe"):
+        return None
+    if values.dtype.kind not in "biuf":
+        return None
+    # min/max propagate NaN, so they also find NaN and infinities in one pass each
     low, high = values.min(), values.max()
+    if values.dtype.kind == "f":
+        if not (np.isfinite(low) and np.isfinite(high)):
+            return "NaN or infinite values"
+        low, high = np.trunc(low), np.trunc(high)
+    info = np.iinfo(dtype)
     if low < info.min or high > info.max:
-        raise ValueError(
-            f"random_func for key '{key}' gave values {low}..{high}, which don't fit "
-            f"its dtype {dtype} ({info.min}..{info.max})"
-        )
+        return f"values {low}..{high}, which don't fit its dtype {dtype} ({info.min}..{info.max})"
+    return None
 
 
 class State:
@@ -32,7 +42,8 @@ class State:
         random_func (Callable | Iterable[Callable | None], optional): Per-key initialisers,
             each called as ``func(size=shape, **random_args)`` where shape is the key's
             grid shape plus its layer axis; the result is broadcast to that shape and
-            cast to the key's dtype. None leaves a key at 0. Defaults to None
+            cast to the key's dtype (see `_fit_problem`: values that would wrap around
+            raise ValueError). None leaves a key at 0. Defaults to None
         random_args (Iterable[dict], optional): Kwargs mapped to `random_func`. Defaults to None
         dtype (np.dtype | type, optional): Global default array data type. Defaults to np.uint8
         rng (np.random.Generator, optional): Generator for the default random fill. Defaults to an unseeded one
@@ -107,7 +118,9 @@ class State:
                     generated = np.asarray(func(size=expected_shape, **(rand_args[i] or {})))
                     if generated.shape != expected_shape:
                         generated = np.broadcast_to(generated, expected_shape)
-                    _check_fits(key, generated, np.dtype(kd))
+                    problem = _fit_problem(generated, np.dtype(kd))
+                    if problem is not None:
+                        raise ValueError(f"random_func for key '{key}' gave {problem}")
                     self._data[key][...] = generated.astype(kd)
 
         ### squeeze last dim
@@ -186,7 +199,11 @@ class State:
         return self._data[key]
 
     def __setitem__(self, key: str, value: np.ndarray) -> None:
-        """set val for a key"""
+        """Write `value` into `key`, cast to the key's dtype.
+
+        Raises ValueError if the values would wrap around in an integer key (see
+        `_fit_problem`); values of a wider dtype that are in range are fine.
+        """
         # respect per-key dtype if provided, otherwise fall back to global dtype
         if key not in self._data:
             raise KeyError("key not in set")
@@ -197,4 +214,7 @@ class State:
         if target.ndim == arr.ndim + 1 and target.shape[-1] == 1:
             arr = np.expand_dims(arr, axis=-1)
 
+        problem = _fit_problem(arr, target.dtype)
+        if problem is not None:
+            raise ValueError(f"cannot write to key '{key}': {problem}; it would wrap around")
         target[...] = arr
