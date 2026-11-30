@@ -11,11 +11,13 @@ from cellular_automata.Sim import CellularAutomaton
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIRS = [REPO_ROOT / "configs", REPO_ROOT / "research"]
+# configs the research scripts generate per run (git-ignored, may be stale locally)
+GENERATED_DIRS = {"screening_runs"}
 CONFIGS = sorted(
     path
     for config_dir in CONFIG_DIRS
     for path in config_dir.rglob("*.json")
-    if "configs" in path.parts
+    if "configs" in path.parts and not GENERATED_DIRS & set(path.parts)
 )
 
 
