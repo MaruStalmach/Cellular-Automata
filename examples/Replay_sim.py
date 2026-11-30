@@ -24,7 +24,9 @@ def main() -> None:
         nargs="+",
         help="one or more keys to render, separated by spaces or commas",
     )
-    parser.add_argument("-s", "--stride", default=1)
+    parser.add_argument(
+        "-s", "--stride", default=1, help="recorded frames to advance per replay step"
+    )
 
     args = parser.parse_args()
 
@@ -35,7 +37,7 @@ def main() -> None:
     if not selected_keys:
         raise ValueError("no keys selected for replay")
 
-    playback = TrackedStatePlayback(tracker, step_no=0, stride=stride)
+    playback = TrackedStatePlayback(tracker, step_no=tracker.steps[0], stride=stride)
     spatial_rank = len(playback.state.geometry.size)
 
     def update_callback(step: bool = True):

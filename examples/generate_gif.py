@@ -47,7 +47,9 @@ def main() -> None:
         default=0,
         help="GIF loop count; 0 means loop forever",
     )
-    parser.add_argument("-s", "--stride", default=1)
+    parser.add_argument(
+        "-s", "--stride", default=1, help="recorded frames to advance per replay step"
+    )
 
     args = parser.parse_args()
 
@@ -58,7 +60,9 @@ def main() -> None:
     if not selected_keys:
         raise ValueError("no keys selected for replay")
 
-    playback = TrackedStatePlayback(tracker, step_no=1, stride=stride)
+    # start on the second recorded frame (the first if there is only one)
+    first_step = tracker.steps[min(1, len(tracker.steps) - 1)]
+    playback = TrackedStatePlayback(tracker, step_no=first_step, stride=stride)
     spatial_rank = len(playback.state.geometry.size)
     captured_frames: list[np.ndarray] = []
     should_capture_frame = False
