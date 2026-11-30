@@ -24,6 +24,7 @@ Both `screening.py` and `bayesian_optimization.py` take `--help`. Their defaults
 - `--config <name>` and `--bio-number <n>` choose the base config in `configs/` and the bioreactor to fit.
 - `screening.py --seed <n>` makes the random perturbations repeatable.
 - `bayesian_optimization.py --seeds <n>` scores each point by the mean RMSE of `n` simulations (seeds `--seed`, `--seed`+1, …) instead of one. The results CSV records the standard deviation and the number of seeds.
+- `bayesian_optimization.py` stores its settings in `bo_results.settings.json` next to `bo_results.csv` (base config and a hash of its file, `--bio-number`, `--seed`, `--seeds`, `--radius`, the coefficients searched). It resumes an existing CSV only with the same settings and stops with a list of the differences otherwise; pass another `--results` to start a new run. `--initial-runs` and `--bo-runs` can grow on resume. Each simulation gets its own config, `bo_<run>_seed<seed>.json`; the CSV names the first seed's.
 
 The scripts need the optional research dependencies (`uv sync --extra research` or `pip install -e ".[research]"`).
 

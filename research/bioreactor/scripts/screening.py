@@ -169,8 +169,12 @@ def build_sparse_interactions(
 
 
 def save_screening_config(
-    interactions, run_no: int, config_name: str = "screen", seed: int | None = None
+    interactions, run_no: int | str, config_name: str = "screen", seed: int | None = None
 ):
+    """Write `configs/screening_runs/<config_name>_<run_no>.json` with these interactions.
+
+    `run_no` is any label that makes the file name unique, e.g. `"3_seed7"`.
+    """
     base_dir = STUDY_DIR / "configs"
     config_dir = base_dir / "screening_runs"
     config_dir.mkdir(exist_ok=True)
