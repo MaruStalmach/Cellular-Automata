@@ -31,6 +31,15 @@ class Inoculation(Rule):
                 f"Inoculation: location {location} and size {size} need one value per "
                 f"axis ({geometry.ndim})"
             )
+        for axis, (start, length, extent) in enumerate(
+            zip(location, size, geometry.size, strict=True)
+        ):
+            if length < 1 or start < 0 or start + length > extent:
+                raise ValueError(
+                    f"Inoculation: box at {location} of size {size} does not fit the grid "
+                    f"{tuple(geometry.size)} (axis {axis}: cells {start}..{start + length - 1}, "
+                    f"grid 0..{extent - 1})"
+                )
         self.target_key = target_key
         self.required_keys.append(target_key)
         self.box = tuple(

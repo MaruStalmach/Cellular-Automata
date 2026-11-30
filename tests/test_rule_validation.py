@@ -197,3 +197,65 @@ def test_multi_key_callback_reduces_layered_keys_on_2d_grids():
     callback = MultiKeyCallback(["alive", "s"], sim)
 
     assert [type(cb) for cb in callback.callbacks] == [Callback, ReduceCallback]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"a": 7.4, "p": 0.3},  # 1 - 4p < 0, so p0 and p3 are negative
+        {"a": -2.0, "p": 0.07},
+        {"a": 7.4, "p": -0.01},
+        {"a": 7.4, "p": float("nan")},
+        # biofilm a' from _calc_a_prim is negative for these disruptions
+        {"a": 7.4, "p": 0.07, "biofilm_key": "biofilm", "biofilm_disruption": 0.0},
+        {"a": 7.4, "p": 0.07, "biofilm_key": "biofilm", "biofilm_disruption": 2.0},
+    ],
+)
+def test_diffusion_rejects_invalid_probabilities(kwargs):
+    # these used to build and then fail in rng.choice on the first step
+    geometry = Geometry((3, 3, 3), axes="xyz", periodicity="")
+
+    with pytest.raises(ValueError, match="Diffusion: .*probabilities"):
+        Diffusion(geometry, time_step=1, **kwargs)
+
+
+def test_diffusion_rejects_a_minus_one():
+    geometry = Geometry((3, 3, 3), axes="xyz", periodicity="")
+
+    with pytest.raises(ValueError, match="Diffusion: a must not be -1"):
+        Diffusion(geometry, time_step=1, a=-1.0, p=0.07)
+
+
+def test_diffusion_accepts_the_config_parameters():
+    geometry = Geometry((3, 3, 3), axes="xyz", periodicity="")
+
+    rule = Diffusion(geometry, time_step=1, a=7.4, p=0.07, biofilm_key="biofilm")
+
+    assert np.isclose(sum(rule.p), 1) and np.isclose(sum(rule.p_bio), 1)
+    assert min(rule.p) >= 0 and min(rule.p_bio) >= 0
+
+
+@pytest.mark.parametrize(
+    "location, size",
+    [
+        ([-1, 0, 0], [1, 1, 1]),  # used to write nothing
+        ([3, 0, 0], [2, 1, 1]),  # used to be clipped to the grid
+        ([4, 0, 0], [1, 1, 1]),
+        ([0, 0, 0], [0, 1, 1]),
+        ([0, 0, 0], [1, -1, 1]),
+    ],
+)
+def test_inoculation_box_must_fit_the_grid(location, size):
+    geometry = Geometry((4, 4, 4), axes="xyz", periodicity="")
+
+    with pytest.raises(ValueError, match="Inoculation: .*does not fit the grid"):
+        Inoculation(geometry, time_step=1, target_key="s", location=location, size=size)
+
+
+def test_inoculation_box_touching_the_far_corner_is_accepted():
+    geometry = Geometry((4, 4, 4), axes="xyz", periodicity="")
+    rule = Inoculation(geometry, time_step=1, target_key="s", location=[2, 3, 0], size=[2, 1, 4])
+
+    state = rule.apply_state(State(geometry, cell_keys=["s"]), CTX)
+
+    assert state["s"].sum() == 8
