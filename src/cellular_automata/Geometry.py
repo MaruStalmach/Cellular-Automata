@@ -23,6 +23,14 @@ class Geometry:
     ):
         self.periodicity = periodicity.lower()
         self.axes = axes.lower()
+        if len(self.axes) != len(size):
+            raise ValueError(f"axes {axes!r} need one letter per dimension of size {tuple(size)}")
+        unknown = sorted(set(self.periodicity) - set(self.axes))
+        if unknown:
+            raise ValueError(
+                f"periodicity {periodicity!r} has letters {''.join(unknown)!r} "
+                f"not in axes {self.axes!r}"
+            )
         self.size = size
         self.num_cells = np.prod(self.size)
         self.ndim = len(size)
