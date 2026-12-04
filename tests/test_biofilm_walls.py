@@ -74,7 +74,6 @@ def test_a_column_erodes_one_cell_per_call():
 
 
 def test_an_exposed_cell_with_nothing_above_detaches_with_the_gradient_probability():
-    # a 1-cell-high mat next to a 3-high mound: the mound's middle is sandwiched
     geometry = _geometry(size=(5, 5, 1))
     state = _state(geometry)
     _biofilm(state, (0, 0, 0), (0, 1, 0), (1, 0, 0), (1, 1, 0), (1, 2, 0))
