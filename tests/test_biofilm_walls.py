@@ -9,7 +9,7 @@ from cellular_automata.neighbourhoods.VonNeumannNeighbourhood import VonNeumannN
 from cellular_automata.rules import BiofilmDetachment
 from cellular_automata.State import State
 
-CERTAIN = 1e6  # detachment_rate * scaling far above 1: every exposed cell off the wall detaches
+CERTAIN = 1e6  
 
 
 def _geometry(size=(5, 5, 5), periodicity="", neighbourhood=None):
