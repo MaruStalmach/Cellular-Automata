@@ -251,8 +251,6 @@ class BiofilmDetachment(Rule):
             if not periodic[axis]:
                 continue
             length = biofilm.shape[axis]
-            # padded index 0 copies original index length-1 (padded index length),
-            # padded index length+1 copies original index 0 (padded index 1)
             for copy_index, original_index in ((0, length), (length + 1, 1)):
                 copy_slice: list[slice | int] = [slice(None)] * ndim
                 original_slice: list[slice | int] = [slice(None)] * ndim
