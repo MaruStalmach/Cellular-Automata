@@ -70,7 +70,7 @@ def test_a_column_erodes_one_cell_per_call():
         state = rule.apply_state(state)
         heights.append(int(state["biofilm"][2, :, 2].sum()))
 
-    assert heights == [4, 3, 2, 1, 1]  # the wall layer never goes
+    assert heights == [4, 3, 2, 1, 1] 
 
 
 def test_an_exposed_cell_with_nothing_above_detaches_with_the_gradient_probability():
