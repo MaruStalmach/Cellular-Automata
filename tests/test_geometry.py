@@ -73,3 +73,29 @@ def test_neighbours_of_follows_offset_order():
     neighbours = geometry.neighbours_of((2, 2, 2))
 
     assert neighbours == [tuple(2 + int(d) for d in offset) for offset in geometry._offsets]
+
+
+@pytest.mark.parametrize("periodicity", ["true", "xw", "a"])
+def test_unknown_periodicity_letters_are_rejected(periodicity):
+    # "true" used to give a closed box without complaint
+    with pytest.raises(ValueError, match="periodicity .* not in axes 'xyz'"):
+        Geometry((3, 3, 3), axes="xyz", periodicity=periodicity)
+
+
+@pytest.mark.parametrize("periodicity", ["", "z", "XY", "xyz"])
+def test_periodicity_letters_from_the_axes_are_accepted(periodicity):
+    geometry = Geometry((3, 3, 3), axes="xyz", periodicity=periodicity)
+
+    assert len(geometry.periodic_dims) == len(periodicity)
+
+
+@pytest.mark.parametrize("size, axes", [((3, 3, 3), "xy"), ((3, 3), "xyz")])
+def test_axes_need_one_letter_per_dimension(size, axes):
+    with pytest.raises(ValueError, match="one letter per dimension"):
+        Geometry(size, axes=axes, periodicity="")
+
+
+def test_periodicity_must_name_an_axis_of_the_grid():
+    # "z" is a known letter but a 2D grid has no z axis
+    with pytest.raises(ValueError, match="periodicity 'z' has letters 'z' not in axes 'xy'"):
+        Geometry((3, 3), axes="xy", periodicity="z")

@@ -54,6 +54,8 @@ The `periodicity` setting specifies which axes wrap around:
 - `"z"` — only z is periodic.
 - `""` — all axes are non-periodic.
 
+Every letter must name one of the grid's axes, so `"true"`, or `"z"` on a 2D grid, raises an error.
+
 ### State
 
 `State` stores values associated with every grid cell. State variables are stored as separate NumPy arrays in an internal dictionary.
@@ -183,7 +185,7 @@ Simulations are configured with JSON files and built by `cellular_automata.confi
 |---|---|---|
 | `sim` | yes | `size`, `periodicity` (axes that wrap around, e.g. `"xy"`), `max_steps`, `render`; optional `neighbourhood` (`MooreNeighbourhood` by default), `dtype` and `seed` (see [Reproducibility](#reproducibility)) |
 | `state_keys` | yes | One entry per state variable: `name`, `layers`, `dtype` (a numpy type name, e.g. `"np.uint8"` or `"float32"`), and optional random initialisation (`random`, `random_func`, `random_args`); `random_func` is `np.random.<method>` or a registered initialiser (`init_block`, `random_seeds`) |
-| `rules` | yes | One entry per rule: `name` (the rule class) and `args` (constructor arguments; every rule needs `time_step`) |
+| `rules` | yes | One entry per rule: `name` (the rule class) and `args` (constructor arguments; every rule needs `time_step`, a finite number > 0) |
 | `tracker` | no | Records the state and saves it to `output_files/tracked_simulations/<save_as>.npz` at `max_steps`. `args.keys` picks the keys (default: all); `args.record_every: N` records every Nth step (default 1), plus the first and last |
 | `renderer` | when `render` is true | `key` to display, `window_size`, and an optional `callback` (`Callback`, `ReduceCallback`, `MultiKeyCallback`) with `args` |
 
@@ -249,7 +251,7 @@ For example, with `Diffusion` at `dt = 0.01` and `BacteriaGrowth` at `dt = 43200
 
 Set `sim.seed` to a non-negative integer to make a run repeatable: the same config and seed give the same initial state and the same random draws in every rule. Without a seed, the parser picks one, reports it in a warning, and the tracker stores it in the saved `.npz` metadata, so any tracked run can be repeated afterwards.
 
-- Initial state: `random_func: "np.random.<method>"` draws from the seeded generator, so the method must exist on `np.random.Generator` (use `np.random.integers`, not `np.random.randint`). Helper functions such as `random_seeds` get the generator through their `rng` argument. Every `random_func` is called as `func(size=shape, **random_args)`, where `shape` is the grid shape plus the key's layer axis, and its result is cast to the key's dtype (integer values that don't fit raise an error rather than wrapping around). Generator methods are no longer passed `dtype`, so for the same seed `np.random.integers` on a non-int64 key or `np.random.random` on a float32 key now give a different initial state than before; the initialisers used by the repo configs are unaffected.
+- Initial state: `random_func: "np.random.<method>"` draws from the seeded generator, so the method must exist on `np.random.Generator` (use `np.random.integers`, not `np.random.randint`). Helper functions such as `random_seeds` get the generator through their `rng` argument. Every `random_func` is called as `func(size=shape, **random_args)`, where `shape` is the grid shape plus the key's layer axis, and its result is cast to the key's dtype. For integer keys, float values are truncated toward zero (`2.7` becomes `2`), and values that don't fit the dtype, NaN and infinities raise an error rather than wrapping around; rules writing with `state[key] = values` (and the `state.data = ...` setter) get the same check (float keys are not range-checked, and bool keys store any non-zero value as `True`). In-place writes such as `state[key][idx] = values` or `state[key] += 1` go straight to the NumPy array and bypass the check, so they still wrap. Generator methods are no longer passed `dtype`, so for the same seed `np.random.integers` on a non-int64 key or `np.random.random` on a float32 key now give a different initial state than before; the initialisers used by the repo configs are unaffected.
 - Rules: each rule gets its own generator, `self.rng`, derived from the seed and the rule's position in the config. Adding a rule at the end doesn't change the earlier rules' streams; inserting or reordering rules changes the streams of the rules after that point. A rule built outside a simulation has an unseeded `self.rng`. Draw from `self.rng` in new rules, never from `np.random`.
 
 ## Installation
