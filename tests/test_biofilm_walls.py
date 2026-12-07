@@ -9,7 +9,7 @@ from cellular_automata.neighbourhoods.VonNeumannNeighbourhood import VonNeumannN
 from cellular_automata.rules import BiofilmDetachment
 from cellular_automata.State import State
 
-CERTAIN = 1e6  
+CERTAIN = 1e6
 
 
 def _geometry(size=(5, 5, 5), periodicity="", neighbourhood=None):
@@ -70,7 +70,7 @@ def test_a_column_erodes_one_cell_per_call():
         state = rule.apply_state(state)
         heights.append(int(state["biofilm"][2, :, 2].sum()))
 
-    assert heights == [4, 3, 2, 1, 1] 
+    assert heights == [4, 3, 2, 1, 1]
 
 
 def test_an_exposed_cell_with_nothing_above_detaches_with_the_gradient_probability():
