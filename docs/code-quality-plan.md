@@ -639,7 +639,7 @@ A second full review of the code at [#65](https://github.com/MaruStalmach/Cellul
 <a id="bug-12"></a>
 ### BUG-12 - `BiofilmDetachment` re-attaches the cells it just detached (High ✅)
 
-> **Status:** In [#66](https://github.com/MaruStalmach/Cellular-Automata/pull/66) (open). [#68](https://github.com/MaruStalmach/Cellular-Automata/pull/68) (open, stacked on #66) adds configurable walls and related detachment changes.
+> **Status:** In [#83](https://github.com/MaruStalmach/Cellular-Automata/pull/83) (open). [#84](https://github.com/MaruStalmach/Cellular-Automata/pull/84) (open; merge after #83) adds configurable walls and related detachment changes.
 
 - **Where:** `rules/BiofilmDetachment.py:48-87`
 - **What:** the attachment pass runs after detachment and reads the biofilm grid that detachment has already changed. A cell that has just detached, and has biofilm below it, is an attachment candidate straight away, so it re-attaches and its `floating_bacteria` flag is cleared. With the default `attachment_probability=1.0`, a cell stays detached only if the cell below it detached in the same call, so `detachment_rate` has almost no effect.
@@ -764,7 +764,7 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
 <a id="test-4"></a>
 ### TEST-4 - Test gaps found on 2026-11-25 (Medium)
 
-> **Status:** Layered-key fixtures in [#71](https://github.com/MaruStalmach/Cellular-Automata/pull/71), tracker `record_every` lookups in [#72](https://github.com/MaruStalmach/Cellular-Automata/pull/72), detachment with species in [#66](https://github.com/MaruStalmach/Cellular-Automata/pull/66). Scheduler order, seeded fixtures (106 → 63 warnings), the `_layer_count` docstring and the fairness-test notes are in [#80](https://github.com/MaruStalmach/Cellular-Automata/pull/80). All open.
+> **Status:** Layered-key fixtures in [#71](https://github.com/MaruStalmach/Cellular-Automata/pull/71), tracker `record_every` lookups in [#72](https://github.com/MaruStalmach/Cellular-Automata/pull/72), detachment with species in [#83](https://github.com/MaruStalmach/Cellular-Automata/pull/83). Scheduler order, seeded fixtures (106 → 63 warnings), the `_layer_count` docstring and the fairness-test notes are in [#80](https://github.com/MaruStalmach/Cellular-Automata/pull/80). All open.
 
 - `BiofilmDetachment` with detachment and `species_keys` together ([BUG-12](#bug-12)).
 - Layered species and biofilm keys in the rule fixtures ([BUG-14](#bug-14)).
@@ -785,7 +785,7 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
   - #53-#65 again merged into their parent branches. #75 then landed them on `main` with new commit hashes, so `.git-blame-ignore-revs` pointed at a commit `main` doesn't have. It is fixed in the PR that brings this plan to `main`.
   - #67 (this plan update) stayed behind on `chore/ruff-format`.
   - PRs built on the old branches (#69-#73) conflict with `main` until they are rebased onto it.
-  - GitHub refuses to change #66's target ("part of a stack"), so #66 has to be removed from the stack before it can target `main`.
+  - GitHub refuses to change #66's target ("part of a stack"), so #66 and #68 were replaced by #83 and #84, which target `main`.
   - Turn on "Automatically delete head branches" so GitHub moves each PR's target itself.
 - **#42 needs changes:**
   - Its title says "update code", but it adds only two raw gut TSVs (about 1.6 MB, no code).
@@ -843,7 +843,7 @@ Each step is meant to be **one small PR** that keeps tests green. Steps within a
 
 These are numbered after the existing steps so earlier references stay valid. None of them needs a decision, and they can be done before Phase 3. Steps 27-29 come first: they change results or block the gut work.
 
-27. **[BUG-12](#bug-12):** `BiofilmDetachment` attachment reads the biofilm as it was before detachment, plus a test with species and rate 1. Do this before step 19. *Done when:* the new test fails on the old code and passes. *Status: In [#66](https://github.com/MaruStalmach/Cellular-Automata/pull/66). Open.*
+27. **[BUG-12](#bug-12):** `BiofilmDetachment` attachment reads the biofilm as it was before detachment, plus a test with species and rate 1. Do this before step 19. *Done when:* the new test fails on the old code and passes. *Status: In [#83](https://github.com/MaruStalmach/Cellular-Automata/pull/83). Open.*
 28. **[RES-5](#res-5):** standardise the GP scores and fit the length scale and noise (or switch to `optuna`/`scikit-optimize`), use one Sobol sampler, put the seed in the config name, and check settings on resume. *Done when:* a test on a toy function shows EI is highest near the best observed point. *Status: In [#69](https://github.com/MaruStalmach/Cellular-Automata/pull/69). Open.*
 29. **[RES-6](#res-6):** seeded screening trials, a tracker limited to the bacteria keys with `record_every: 2`, and `configs/screening_runs/` git-ignored. *Status: In [#70](https://github.com/MaruStalmach/Cellular-Automata/pull/70). Open.*
 30. **[BUG-14](#bug-14) + [TEST-4](#test-4) layered-key fixtures:** `_cell_mask` in `GutDrift` and `Diffusion`; rule fixtures with layered species and biofilm keys. *Status: In [#71](https://github.com/MaruStalmach/Cellular-Automata/pull/71). Open.*
