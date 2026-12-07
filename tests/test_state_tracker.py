@@ -258,7 +258,7 @@ def test_a_run_with_zero_steps_still_saves_its_start(tmp_path, monkeypatch):
 
 def test_load_needs_a_file_name():
     with pytest.raises(TypeError):
-        StateTracker.load()  # type: ignore[call-arg]
+        StateTracker.load()
 
 
 def test_the_neighbourhood_survives_a_save_and_load(tmp_path):
