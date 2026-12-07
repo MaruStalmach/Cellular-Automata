@@ -534,6 +534,41 @@ class CARenderer:
 
         glfw.swap_buffers(self.window)
 
+    def _handle_keys(self) -> None:
+        """Act on the keys pressed since the last frame. Stepping (P) needs an
+        update_callback and does nothing without one; the other keys always work."""
+        new_state = None
+        if self.p_press:
+            self.p_press = False
+            if self.update_callback:
+                new_state = self.update_callback()
+        if self.c_press:
+            self.c_press = False
+            self._toggle_cross_section()
+        if self.j_press:
+            self.j_press = False
+            if self.cross_section:
+                self.layer -= 1
+                self._update_cs()
+        if self.l_press:
+            self.l_press = False
+            if self.cross_section:
+                self.layer += 1
+                self._update_cs()
+        if self.x_press:
+            self.x_press = False
+            if self.cross_section:
+                self.cs_axis = (self.cs_axis + 1) % 3
+                self._update_cs()
+
+        if self.g_press:
+            self.g_press = False
+            if self.gif_callback:
+                self.gif_callback()
+
+        if new_state is not None:
+            self.set_ca_state(new_state)
+
     def run(self):
         """
         Main loop. update_callback will be called each frame to update CA state.
@@ -542,39 +577,7 @@ class CARenderer:
             update_callback: Optional function that should return new CA state
         """
         while self.running and not glfw.window_should_close(self.window):
-            # Update CA state if callback provided
-            if self.update_callback:
-                new_state = None
-                if self.p_press:
-                    new_state = self.update_callback()
-                    self.p_press = False
-                if self.c_press:
-                    self.c_press = False
-                    self._toggle_cross_section()
-                if self.j_press:
-                    self.j_press = False
-                    if self.cross_section:
-                        self.layer -= 1
-                        self._update_cs()
-                if self.l_press:
-                    self.l_press = False
-                    if self.cross_section:
-                        self.layer += 1
-                        self._update_cs()
-                if self.x_press:
-                    self.x_press = False
-                    if self.cross_section:
-                        self.cs_axis = (self.cs_axis + 1) % 3
-                        self._update_cs()
-
-                if self.g_press:
-                    self.g_press = False
-                    if self.gif_callback:
-                        self.gif_callback()
-
-                if new_state is not None:
-                    self.set_ca_state(new_state)
-
+            self._handle_keys()
             self.render()
             glfw.poll_events()
 
