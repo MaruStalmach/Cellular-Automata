@@ -219,6 +219,7 @@ def test_tracker_output_records_the_seed(tmp_path: Path):
         seed=5,
     )
     out = tmp_path / "run.npz"
+    assert sim.tracker is not None
     sim.tracker.save(str(out))
 
     with np.load(out) as saved:

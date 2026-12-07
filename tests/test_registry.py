@@ -41,7 +41,7 @@ def test_registering_a_name_twice_is_rejected():
 
 
 def test_reloading_a_module_replaces_its_registration(tmp_path: Path, monkeypatch):
-    registry = Registry("widget")
+    registry: Registry[type] = Registry("widget")
     monkeypatch.setitem(sys.modules, "_reload_registry_holder", SimpleNamespace(registry=registry))
     (tmp_path / "reloadable_widget.py").write_text(
         "import _reload_registry_holder as holder\n"

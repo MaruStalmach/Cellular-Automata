@@ -15,6 +15,7 @@ TINY_SIZE = (4, 4, 4)
 
 def _load(path: Path):
     spec = importlib.util.spec_from_file_location(f"example_{path.stem}", path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

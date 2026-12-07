@@ -215,6 +215,7 @@ def run_screening_trial(
     ca_sim, _ = parse_json(config_path)
 
     relative_sim = get_relative_sim_data(ca_sim)
+    assert ca_sim.tracker is not None, "screening configs always set a tracker"
     rmse = calc_rmse(relative_sim, df_real_data, ca_sim.max_dt, ca_sim.tracker.steps)
 
     return {

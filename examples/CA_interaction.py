@@ -3,6 +3,7 @@
 import numpy as np
 
 from cellular_automata.Geometry import Geometry
+from cellular_automata.Rule import Rule
 from cellular_automata.rules import SpeciesInteraction
 from cellular_automata.Sim import CellularAutomaton
 
@@ -11,7 +12,7 @@ INTERACTIONS = {"bac1": {"bac2": 1.0}, "bac2": {"bac1": 1.0}}
 
 def build_sim(size: tuple[int, int, int], max_steps: int = 1000) -> CellularAutomaton:
     geometry = Geometry(size, "xyz", "")
-    rules = [SpeciesInteraction(geometry, time_step=1, interactions=INTERACTIONS)]
+    rules: list[Rule] = [SpeciesInteraction(geometry, time_step=1, interactions=INTERACTIONS)]
     ca_sim = CellularAutomaton(geometry=geometry, rules=rules, max_steps=max_steps)
 
     b1s = np.zeros(shape=size, dtype=np.uint8)

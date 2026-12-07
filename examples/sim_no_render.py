@@ -8,13 +8,14 @@ import time
 from argparse import ArgumentParser
 
 from cellular_automata.Geometry import Geometry
+from cellular_automata.Rule import Rule
 from cellular_automata.rules import GameOfLife3D
 from cellular_automata.Sim import CellularAutomaton
 
 
 def build_sim(size: tuple[int, int, int], max_steps: int = 100) -> CellularAutomaton:
     geometry = Geometry(size, "xyz", "")
-    rules = [GameOfLife3D(geometry, time_step=1, eb=2, eh=3, fb=3, fh=3)]
+    rules: list[Rule] = [GameOfLife3D(geometry, time_step=1, eb=2, eh=3, fb=3, fh=3)]
     return CellularAutomaton(geometry=geometry, rules=rules, max_steps=max_steps)
 
 

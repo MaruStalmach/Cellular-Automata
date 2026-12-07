@@ -22,6 +22,12 @@ def no_opengl(monkeypatch):
     monkeypatch.setattr(Parser, "renderer_class", lambda: FakeRenderer)
 
 
+def _as_fake(renderer: object) -> FakeRenderer:
+    """`no_opengl` swaps in FakeRenderer, so that is what parse_json builds here."""
+    assert isinstance(renderer, FakeRenderer)
+    return renderer
+
+
 def _write_config(tmp_path: Path, renderer_block: dict) -> Path:
     config = {
         "sim": {"size": [3, 3, 3], "periodicity": "", "max_steps": 1, "render": True},
@@ -35,7 +41,8 @@ def _write_config(tmp_path: Path, renderer_block: dict) -> Path:
 
 
 def test_renderer_without_callback_uses_default_callback(tmp_path: Path):
-    ca_sim, renderer = Parser.parse_json(_write_config(tmp_path, {"key": "alive"}))
+    ca_sim, parsed = Parser.parse_json(_write_config(tmp_path, {"key": "alive"}))
+    renderer = _as_fake(parsed)
 
     assert type(renderer.update_callback) is callback_module.Callback
     assert renderer.update_callback.key == "alive"
@@ -45,7 +52,8 @@ def test_renderer_without_callback_uses_default_callback(tmp_path: Path):
 def test_renderer_callback_without_args(tmp_path: Path):
     config = _write_config(tmp_path, {"key": "alive", "callback": {"name": "Callback"}})
 
-    _, renderer = Parser.parse_json(config)
+    _, parsed = Parser.parse_json(config)
+    renderer = _as_fake(parsed)
 
     assert renderer.update_callback.stride == 1
 
@@ -56,7 +64,8 @@ def test_renderer_callback_args_are_passed(tmp_path: Path):
         {"key": "alive", "callback": {"name": "Callback", "args": {"step_stride": 5}}},
     )
 
-    _, renderer = Parser.parse_json(config)
+    _, parsed = Parser.parse_json(config)
+    renderer = _as_fake(parsed)
 
     assert renderer.update_callback.stride == 5
 
@@ -184,6 +193,7 @@ def test_window_size_must_be_width_and_height(tmp_path: Path, window_size):
 
 
 def test_window_size_is_passed_as_width_and_height(tmp_path: Path):
-    _, renderer = Parser.parse_json(_write_config(tmp_path, {"window_size": [1200, 800]}))
+    _, parsed = Parser.parse_json(_write_config(tmp_path, {"window_size": [1200, 800]}))
+    renderer = _as_fake(parsed)
 
     assert renderer.window_size == (1200, 800)

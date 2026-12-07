@@ -148,6 +148,7 @@ def run_trial(
         )
         ca_sim, _ = parse_json(config_path)
         relative_sim = get_relative_sim_data(ca_sim)
+        assert ca_sim.tracker is not None, "screening configs always set a tracker"
         scores.append(calc_rmse(relative_sim, real_data, ca_sim.max_dt, ca_sim.tracker.steps))
     rmse = float(np.mean(scores))
     rmse_sd = float(np.std(scores, ddof=1)) if len(scores) > 1 else 0.0

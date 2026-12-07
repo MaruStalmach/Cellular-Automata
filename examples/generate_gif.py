@@ -10,6 +10,7 @@ from pathlib import Path
 
 import imageio.v2 as imageio
 import numpy as np
+from numpy.typing import ArrayLike
 
 from cellular_automata.tracking.playback import frame_for_keys, parse_keys
 from cellular_automata.tracking.StateTracker import StateTracker, TrackedStatePlayback
@@ -60,7 +61,7 @@ def main() -> None:
 
     playback = TrackedStatePlayback(tracker, step_no=1, stride=stride)
     spatial_rank = len(playback.state.geometry.size)
-    captured_frames: list[np.ndarray] = []
+    captured_frames: list[ArrayLike] = []
     should_capture_frame = False
 
     def update_callback(step: bool = True):

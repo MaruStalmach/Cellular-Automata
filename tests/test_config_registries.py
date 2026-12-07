@@ -24,6 +24,12 @@ def no_opengl(monkeypatch):
     monkeypatch.setattr(Parser, "renderer_class", lambda: FakeRenderer)
 
 
+def _as_fake(renderer: object) -> FakeRenderer:
+    """`no_opengl` swaps in FakeRenderer, so that is what parse_json builds here."""
+    assert isinstance(renderer, FakeRenderer)
+    return renderer
+
+
 def _write(tmp_path: Path, state_key=None, tracker=None, callback=None) -> Path:
     config = {
         "sim": {
@@ -79,9 +85,10 @@ def test_unknown_callback_is_rejected(tmp_path: Path, name):
 def test_registered_callback_is_built(tmp_path: Path):
     # ReduceCallback reduces over layers, so the key needs more than one
     layered = {"name": "alive", "layers": 2}
-    _, renderer = Parser.parse_json(
+    _, parsed = Parser.parse_json(
         _write(tmp_path, state_key=layered, callback={"name": "ReduceCallback", "args": {}})
     )
+    renderer = _as_fake(parsed)
 
     assert type(renderer.update_callback) is callback_module.ReduceCallback
 
