@@ -8,6 +8,7 @@ import pandas as pd
 from bioreactor_common import CONFIGS_DIR, STUDY_DIR, load_interactions
 
 from cellular_automata.config.Parser import parse_json
+from cellular_automata.Sim import resolve_seed
 
 SAMPLE_RUNS = 12
 ACTIVE_PAIRS = 18
@@ -33,6 +34,11 @@ DATA_COLUMNS = {key: key for key in BACTERIA_KEYS} | {"Other_bacteria": "Rest"}
 SECONDS_PER_HOUR = 3600
 # the screening starts from the interactions in configs/<BASE_CONFIG>.json
 BASE_CONFIG = "screen"
+# The scoring runs record only BACTERIA_KEYS, every RECORD_EVERY steps, instead of
+# every key at every step (about 1.2 GB per run). With the 1800 s step of the
+# bioreactor configs the measurement times (whole hours, see get_real_data) all fall
+# on even steps; frames_for_times raises if a config or data set breaks this.
+RECORD_EVERY = 2
 
 
 def get_real_data(bio_number=BIO_NUMBER) -> pd.DataFrame:
@@ -120,13 +126,11 @@ def get_relative_sim_data(ca_sim):
                 f"sim at step {ca_sim.step_no}/{ca_sim.max_steps}, time elapsed={time() - ca_sim.start_time:.2f}s"
             )
 
-    stacked_history = {
-        key: np.stack(arrays, axis=0) for key, arrays in ca_sim.tracker.history.items()
-    }
-    abundance_series = []
-    for key in BACTERIA_KEYS:
-        arr = stacked_history[key]
-        abundance_series.append(key_abundance_over_time(arr, 1))
+    # stack one key at a time so only one key's frames are copied at once
+    history = ca_sim.tracker.history
+    abundance_series = [
+        key_abundance_over_time(np.stack(history[key], axis=0), 1) for key in BACTERIA_KEYS
+    ]
 
     abundance_matrix = np.vstack(abundance_series)
     relative_totals = abundance_matrix.sum(axis=0, keepdims=True)
@@ -172,11 +176,22 @@ def build_sparse_interactions(
 
 
 def save_screening_config(
-    interactions, run_no: int, config_name: str = "screen", seed: int | None = None
+    interactions,
+    run_no: int | str,
+    config_name: str = "screen",
+    seed: int | None = None,
+    run_dir: str = "",
 ):
+    """Write `configs/screening_runs/<run_dir>/<config_name>_<run_no>.json` for one scoring run.
+
+    The config is `configs/<config_name>.json` with `interactions`, `seed` (if given) as
+    `sim.seed`, and a tracker that records only BACTERIA_KEYS every RECORD_EVERY steps.
+    `run_no` is any label that makes the file name unique, e.g. `"3_seed7"`, and
+    `run_dir` an optional subfolder that keeps one run's configs apart from another's.
+    """
     base_dir = STUDY_DIR / "configs"
-    config_dir = base_dir / "screening_runs"
-    config_dir.mkdir(exist_ok=True)
+    config_dir = base_dir / "screening_runs" / run_dir
+    config_dir.mkdir(parents=True, exist_ok=True)
 
     template_path = base_dir / f"{config_name}.json"
     with open(template_path, "r", encoding="utf-8") as f:
@@ -191,6 +206,9 @@ def save_screening_config(
 
     if seed is not None:
         config["sim"]["seed"] = seed
+
+    tracker = config.setdefault("tracker", {"name": "StateTracker"})
+    tracker.setdefault("args", {}).update(keys=BACTERIA_KEYS, record_every=RECORD_EVERY)
 
     config_path = config_dir / f"{config_name}_{run_no}.json"
     with open(config_path, "w", encoding="utf-8") as f:
@@ -207,14 +225,16 @@ def run_screening_trial(
     active_pairs: int = ACTIVE_PAIRS,
     value_scale: float = VALUE_SCALE,
     rng: np.random.Generator | None = None,
+    seed: int | None = None,
 ):
+    """Score one random perturbation; `seed` becomes the simulation's `sim.seed`."""
     if base_matrix is None:
         base_matrix = load_interactions(config_name)
 
     random_matrix, selected_pairs = build_sparse_interactions(
         base_matrix, active_pairs=active_pairs, value_scale=value_scale, rng=rng
     )
-    config_path = save_screening_config(random_matrix, run_no, config_name=config_name)
+    config_path = save_screening_config(random_matrix, run_no, config_name=config_name, seed=seed)
     ca_sim, _ = parse_json(config_path)
 
     relative_sim = get_relative_sim_data(ca_sim)
@@ -260,7 +280,8 @@ def parse_args(argv=None) -> argparse.Namespace:
         "--seed",
         type=int,
         default=None,
-        help="seed for drawing the perturbations (default: unseeded)",
+        help="seed for the perturbations and for every trial's simulation "
+        "(default: a fresh one, recorded in the results CSV)",
     )
     parser.add_argument(
         "--output", type=Path, default=STUDY_DIR / "results" / "screening_results.csv"
@@ -272,7 +293,13 @@ def main(argv=None) -> None:
     args = parse_args(argv)
     df_real_data = get_real_data(bio_number=args.bio_number)
     base_interactions = load_interactions(args.config)
-    rng = np.random.default_rng(args.seed)
+    # One seed drives the perturbations and every trial's simulation (common random
+    # numbers, as in BO): RMSE differences between trials then come from the
+    # interactions, not from simulation noise, and the CSV's seed column reproduces
+    # the whole screening (`--seed <seed>`) or any one config_path.
+    seed = resolve_seed(args.seed)
+    print(f"screening seed: {seed}")
+    rng = np.random.default_rng(seed)
     results = []
     for run_no in range(args.runs):
         result = run_screening_trial(
@@ -283,6 +310,7 @@ def main(argv=None) -> None:
             active_pairs=args.active_pairs,
             value_scale=args.value_scale,
             rng=rng,
+            seed=seed,
         )
         results.append(result)
         print(f"run {run_no}: RMSE={result['rmse']:.6f}")

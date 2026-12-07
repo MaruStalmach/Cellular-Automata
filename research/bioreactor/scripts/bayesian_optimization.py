@@ -1,9 +1,35 @@
+"""Bayesian optimisation of selected species-interaction coefficients.
+
+Run 0 scores the base config, the next `--initial-runs` points come from one scrambled
+Sobol sequence (seeded by `--seed`), and the last `--bo-runs` points maximise expected
+improvement under a Gaussian process. The GP works on the search box scaled to the unit
+cube and on standardised scores, and fits its length scale and noise by maximum
+likelihood on a grid, so the RMSE's size doesn't matter.
+
+With few points in 10 dimensions the GP can't learn much: the usual rule of thumb is
+about 2 * d initial points (20 for the 10 coefficients here), more than the default
+`--initial-runs`.
+
+Each simulation writes
+`configs/screening_runs/<results stem>/<config>_<run_no>_seed<seed>.json`, so runs with
+different `--results` don't overwrite each other's configs. The results CSV records how
+each point was chosen (`method`: baseline, sobol or ei) and is resumed if it exists;
+the settings that change what its scores mean (base config and its hash, bioreactor,
+seeds, radius, ...) are stored next to it in `<results>.settings.json`, and a resume
+with other settings is refused. A resumed run proposes the same points as one that was
+never interrupted.
+"""
+
 import argparse
+import hashlib
+import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from bioreactor_common import STUDY_DIR, load_interactions
+from scipy.linalg import cho_factor, cho_solve
 from scipy.special import ndtr
 from scipy.stats import qmc
 from screening import (
@@ -57,7 +83,7 @@ def load_results(path: Path = RESULTS_PATH) -> pd.DataFrame:
         return pd.DataFrame()
     results = pd.read_csv(path)
     value_columns = [f"x{i}" for i in range(len(SELECTED_PAIRS))]
-    required = {"run_no", "rmse", "config_path", *value_columns}
+    required = {"run_no", "method", "rmse", "config_path", *value_columns}
     if not required.issubset(results.columns):
         raise ValueError(f"{path} is missing BO columns.")
     return results
@@ -71,9 +97,13 @@ def save_result(
     path: Path = RESULTS_PATH,
     rmse_sd: float = 0.0,
     seeds: int = 1,
+    *,
+    method: str,
 ) -> None:
+    """Append one scored point; `method` is how it was chosen: baseline, sobol or ei."""
     row = {
         "run_no": run_no,
+        "method": method,
         "rmse": rmse,
         "config_path": config_path,
         "rmse_sd": rmse_sd,
@@ -87,26 +117,93 @@ def save_result(
     updated.to_csv(path, index=False)
 
 
-def rbf_kernel(left: np.ndarray, right: np.ndarray, length_scale: float = 0.35) -> np.ndarray:
+def rbf_kernel(left: np.ndarray, right: np.ndarray, length_scale: float) -> np.ndarray:
     squared_distance = np.sum((left[:, None, :] - right[None, :, :]) ** 2, axis=2)
     return np.exp(-0.5 * squared_distance / length_scale**2)
+
+
+# Hyperparameter grids for the GP. Inputs are scaled to the unit cube of the search box
+# (see `propose`), whose diagonal is sqrt(10) ~ 3.2 for 10 coefficients, and the scores
+# are standardised, so the signal variance is 1 and the noise variance is a fraction of it.
+# The shortest length scale is 0.2. Points in the 10-D cube are much further apart than
+# that (median nearest-neighbour distance ~0.7-1 for 6-21 Sobol points), so at the floor
+# the GP is still close to white noise between observations. What the floor does is keep
+# each observation correlated with its surroundings out to ~0.2, so expected improvement
+# searches locally around the best point instead of being flat everywhere away from the
+# data, which is what shorter length scales gave with few points.
+LENGTH_SCALES = np.geomspace(0.2, 20.0, 40)
+NOISE_VARIANCES = np.geomspace(1e-6, 1.0, 25)
+
+
+@dataclass(frozen=True)
+class GaussianProcess:
+    """A zero-mean GP with an RBF kernel, fitted to standardised scores."""
+
+    observations: np.ndarray
+    length_scale: float
+    noise: float
+    score_mean: float
+    score_scale: float
+    cholesky: tuple[np.ndarray, bool]
+    alpha: np.ndarray
+
+    def predict(self, candidates: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Posterior mean and standard deviation of the noise-free score, in score units."""
+        cross_kernel = rbf_kernel(candidates, self.observations, self.length_scale)
+        mean = cross_kernel @ self.alpha
+        variance = 1.0 - np.sum(cross_kernel * cho_solve(self.cholesky, cross_kernel.T).T, axis=1)
+        standard_deviation = np.sqrt(np.maximum(variance, 1e-12))
+        return (
+            self.score_mean + self.score_scale * mean,
+            self.score_scale * standard_deviation,
+        )
+
+
+def fit_gp(observations: np.ndarray, scores: np.ndarray) -> GaussianProcess:
+    """Fit the length scale and noise by maximising the log marginal likelihood on a grid.
+
+    The scores are standardised first (mean 0, variance 1) and `predict` scales back, so
+    the zero-mean, unit-variance prior matches the data whatever the size of the RMSE.
+    """
+    scores = np.asarray(scores, dtype=float)
+    score_mean = float(scores.mean())
+    score_scale = float(scores.std())
+    if not np.isfinite(score_scale) or score_scale <= 0.0:
+        score_scale = 1.0
+    standardised = (scores - score_mean) / score_scale
+    squared_distance = np.sum((observations[:, None, :] - observations[None, :, :]) ** 2, axis=2)
+    identity = np.eye(len(observations))
+
+    best = None
+    for length_scale in LENGTH_SCALES:
+        kernel = np.exp(-0.5 * squared_distance / length_scale**2)
+        for noise in NOISE_VARIANCES:
+            try:
+                cholesky = cho_factor(kernel + noise * identity, lower=True)
+            except np.linalg.LinAlgError:
+                continue
+            alpha = cho_solve(cholesky, standardised)
+            log_likelihood = -0.5 * standardised @ alpha - np.sum(np.log(np.diag(cholesky[0])))
+            if best is None or log_likelihood > best[0]:
+                best = (log_likelihood, float(length_scale), float(noise), cholesky, alpha)
+    if best is None:
+        raise np.linalg.LinAlgError("no GP hyperparameters gave a positive definite kernel")
+    _, length_scale, noise, cholesky, alpha = best
+    return GaussianProcess(
+        observations, length_scale, noise, score_mean, score_scale, cholesky, alpha
+    )
 
 
 def expected_improvement(
     candidates: np.ndarray, observations: np.ndarray, scores: np.ndarray
 ) -> np.ndarray:
-    kernel = rbf_kernel(observations, observations)
-    noise = 1e-6
-    alpha = np.linalg.solve(kernel + noise * np.eye(len(observations)), scores)
-    cross_kernel = rbf_kernel(candidates, observations)
-    mean = cross_kernel @ alpha
-    variance = 1.0 - np.sum(
-        cross_kernel
-        * np.linalg.solve(kernel + noise * np.eye(len(observations)), cross_kernel.T).T,
-        axis=1,
-    )
-    standard_deviation = np.sqrt(np.maximum(variance, 1e-12))
-    improvement = scores.min() - mean
+    """Expected improvement (in score units) over the lowest observed score.
+
+    The incumbent is the lowest observed (noisy) score, not the lowest posterior mean, so
+    a point that scored low by chance makes improvement look harder to reach.
+    """
+    mean, standard_deviation = fit_gp(observations, scores).predict(candidates)
+    improvement = np.min(scores) - mean
     z_score = improvement / standard_deviation
     return improvement * ndtr(z_score) + standard_deviation * np.exp(-0.5 * z_score**2) / np.sqrt(
         2 * np.pi
@@ -120,10 +217,16 @@ def propose(
     upper: np.ndarray,
     rng: np.random.Generator,
 ) -> np.ndarray:
+    """The candidate with the highest expected improvement among uniform random points.
+
+    The GP works in the unit cube of the search box, so one length scale fits every
+    coefficient whatever its range.
+    """
+    width = np.where(upper > lower, upper - lower, 1.0)
     candidate_count = max(4000, 200 * len(SELECTED_PAIRS))
-    candidates = rng.uniform(lower, upper, size=(candidate_count, len(SELECTED_PAIRS)))
-    acquisition = expected_improvement(candidates, values, scores)
-    return candidates[int(np.argmax(acquisition))]
+    candidates = rng.uniform(0.0, 1.0, size=(candidate_count, len(SELECTED_PAIRS)))
+    acquisition = expected_improvement(candidates, (values - lower) / width, scores)
+    return lower + candidates[int(np.argmax(acquisition))] * (upper - lower)
 
 
 def run_trial(
@@ -134,18 +237,28 @@ def run_trial(
     seeds: tuple[int, ...] = (RANDOM_SEED,),
     config_name: str = BASE_CONFIG,
     results_path: Path = RESULTS_PATH,
+    *,
+    method: str,
 ) -> float:
     """Score one point: the mean RMSE over one simulation per seed.
 
     Every trial uses the same seeds (common random numbers), so RMSE differences come
-    from the interactions; more seeds average out more of the simulation noise.
+    from the interactions; more seeds average out more of the simulation noise. Each seed
+    gets its own config, `screening_runs/<results stem>/<config>_<run_no>_seed<seed>.json`;
+    the CSV names the first.
     """
     interactions = interactions_from_vector(base_interactions, values)
     scores = []
+    config_paths = []
     for seed in seeds:
         config_path = save_screening_config(
-            interactions, run_no, config_name=config_name, seed=seed
+            interactions,
+            f"{run_no}_seed{seed}",
+            config_name=config_name,
+            seed=seed,
+            run_dir=results_path.stem,
         )
+        config_paths.append(config_path)
         ca_sim, _ = parse_json(config_path)
         relative_sim = get_relative_sim_data(ca_sim)
         scores.append(calc_rmse(relative_sim, real_data, ca_sim.max_dt, ca_sim.tracker.steps))
@@ -155,16 +268,71 @@ def run_trial(
         run_no,
         values,
         rmse,
-        str(config_path.relative_to(CONFIGS_DIR)),
+        str(config_paths[0].relative_to(CONFIGS_DIR)),
         path=results_path,
         rmse_sd=rmse_sd,
         seeds=len(scores),
+        method=method,
     )
     print(
         f"run {run_no}: RMSE={rmse:.6f}"
         + (f" (sd {rmse_sd:.6f}, {len(scores)} seeds)" if len(scores) > 1 else "")
     )
     return rmse
+
+
+def settings_path(results_path: Path) -> Path:
+    """The run settings stored next to a results CSV: `bo_results.csv` -> `bo_results.settings.json`."""
+    return results_path.with_suffix(".settings.json")
+
+
+def run_settings(args: argparse.Namespace) -> dict:
+    """Everything that changes what a score in the results CSV means.
+
+    `--initial-runs` and `--bo-runs` only decide how many points are scored, so a run can
+    be resumed with more of them.
+    """
+    with open(CONFIGS_DIR / f"{args.config}.json", encoding="utf-8") as file:
+        # canonical JSON, so reformatting the file doesn't change the hash
+        canonical = json.dumps(json.load(file), sort_keys=True)
+    settings = {
+        "config": args.config,
+        "config_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "bio_number": args.bio_number,
+        "seed": args.seed,
+        "seeds": args.seeds,
+        "radius": args.radius,
+        "value_bounds": list(VALUE_BOUNDS),
+        "selected_pairs": [list(pair) for pair in SELECTED_PAIRS],
+    }
+    # compare what a JSON round trip gives back
+    return json.loads(json.dumps(settings))
+
+
+def check_or_save_settings(settings: dict, results_path: Path, resuming: bool) -> None:
+    """Save the settings of a new run; refuse to resume one that used other settings."""
+    path = settings_path(results_path)
+    if not resuming:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        return
+    if not path.exists():
+        raise SystemExit(
+            f"{results_path} has no run settings ({path.name}), so it can't be checked "
+            "against these options. Move it away or pass another --results."
+        )
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    differences = [
+        f"  {key}: {stored.get(key)!r} in {path.name}, {settings.get(key)!r} now"
+        for key in sorted(set(stored) | set(settings))
+        if stored.get(key) != settings.get(key)
+    ]
+    if differences:
+        raise SystemExit(
+            f"Refusing to resume {results_path}: it was run with other settings.\n"
+            + "\n".join(differences)
+            + "\nUse the same options, or pass another --results to start a new run."
+        )
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -223,9 +391,8 @@ def main(argv=None) -> None:
     base_interactions = load_interactions(args.config)
     baseline = vector_from_interactions(base_interactions)
     real_data = get_real_data(bio_number=args.bio_number)
-    rng = np.random.default_rng(args.seed)
 
-    def trial(run_no, point):
+    def trial(run_no, point, method):
         run_trial(
             run_no,
             point,
@@ -234,11 +401,13 @@ def main(argv=None) -> None:
             seeds=seeds,
             config_name=args.config,
             results_path=args.results,
+            method=method,
         )
 
     results = load_results(args.results)
+    check_or_save_settings(run_settings(args), args.results, resuming=not results.empty)
     if results.empty:
-        trial(0, baseline)
+        trial(0, baseline, "baseline")
         results = load_results(args.results)
 
     value_columns = [f"x{i}" for i in range(len(SELECTED_PAIRS))]
@@ -247,15 +416,28 @@ def main(argv=None) -> None:
     lower = np.maximum(VALUE_BOUNDS[0], baseline - args.radius)
     upper = np.minimum(VALUE_BOUNDS[1], baseline + args.radius)
 
-    while len(results) < args.initial_runs + args.bo_runs + 1:
-        if len(results) < args.initial_runs + 1:
-            sampler = qmc.Sobol(d=len(SELECTED_PAIRS), scramble=True, seed=args.seed + len(results))
-            point = qmc.scale(sampler.random(1), lower, upper)[0]
-        else:
-            point = propose(values, scores, lower, upper, rng)
+    # One Sobol sequence for all initial points. A resumed run skips the Sobol points it
+    # already scored, so it continues the same sequence (also when --initial-runs grew
+    # after EI points were scored).
+    sampler = qmc.Sobol(d=len(SELECTED_PAIRS), scramble=True, seed=args.seed)
+    sobol_drawn = int((results["method"] == "sobol").sum())
+    if sobol_drawn > 0:  # scipy's fast_forward(0) fails on a new sampler
+        sampler.fast_forward(sobol_drawn)
 
+    while len(results) < args.initial_runs + args.bo_runs + 1:
         run_no = int(results["run_no"].max()) + 1
-        trial(run_no, point)
+        if sobol_drawn < args.initial_runs:
+            point = qmc.scale(sampler.random(1), lower, upper)[0]
+            sobol_drawn += 1
+            method = "sobol"
+        else:
+            # candidates seeded per run, so a resumed run proposes what an
+            # uninterrupted one would have
+            rng = np.random.default_rng([args.seed, run_no])
+            point = propose(values, scores, lower, upper, rng)
+            method = "ei"
+
+        trial(run_no, point, method)
         results = load_results(args.results)
         values = results[value_columns].to_numpy(dtype=float)
         scores = results["rmse"].to_numpy(dtype=float)
