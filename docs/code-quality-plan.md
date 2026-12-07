@@ -620,7 +620,7 @@ This is a breaking import change, so do it once, together with ARCH-1.
 
 ### HYG-4 - Logging, typing, docs (Low)
 
-> **Status:** Partly fixed in [#55](https://github.com/MaruStalmach/Cellular-Automata/pull/55): no `print` in the library (a test keeps it that way); callbacks check their keys when built and let errors propagate; an incomplete framebuffer raises; the end-of-run and no-tracker messages use `logging`. [#64](https://github.com/MaruStalmach/Cellular-Automata/pull/64): `mypy` runs on the library in CI and its 26 errors are fixed (one was a real `State.data` bug). Still open: type-checking scripts and tests, and stricter settings after the [HYG-3](#hyg-3---naming--layout-medium) rename.
+> **Status:** Partly fixed in [#55](https://github.com/MaruStalmach/Cellular-Automata/pull/55): no `print` in the library (a test keeps it that way); callbacks check their keys when built and let errors propagate; an incomplete framebuffer raises; the end-of-run and no-tracker messages use `logging`. [#64](https://github.com/MaruStalmach/Cellular-Automata/pull/64): `mypy` runs on the library in CI and its 26 errors are fixed (one was a real `State.data` bug). Type-checking scripts and tests is in [#79](https://github.com/MaruStalmach/Cellular-Automata/pull/79) (open; it also fixed a test that passed the fixture function instead of the geometry). Still open: stricter settings after the [HYG-3](#hyg-3---naming--layout-medium) rename.
 
 - `print` is used throughout the library (including `"RENDERER ERROR"` and `"ERROR IN MULTICALLBACK"`, which swallow exceptions in `Callback.py:25-29`, `:52-55`, `:76-80`). Use `logging`, and let real errors propagate.
 - Type hints are partial; some are wrong (`state: State = None`, `callable` instead of `Callable`). Add hints and consider `mypy` or `pyright` in CI later.
@@ -639,7 +639,7 @@ A second full review of the code at [#65](https://github.com/MaruStalmach/Cellul
 <a id="bug-12"></a>
 ### BUG-12 - `BiofilmDetachment` re-attaches the cells it just detached (High ✅)
 
-> **Status:** In [#66](https://github.com/MaruStalmach/Cellular-Automata/pull/66) (open, draft).
+> **Status:** In [#66](https://github.com/MaruStalmach/Cellular-Automata/pull/66) (open). [#68](https://github.com/MaruStalmach/Cellular-Automata/pull/68) (open, stacked on #66) adds configurable walls and related detachment changes.
 
 - **Where:** `rules/BiofilmDetachment.py:48-87`
 - **What:** the attachment pass runs after detachment and reads the biofilm grid that detachment has already changed. A cell that has just detached, and has biofilm below it, is an attachment candidate straight away, so it re-attaches and its `floating_bacteria` flag is cleared. With the default `attachment_probability=1.0`, a cell stays detached only if the cell below it detached in the same call, so `detachment_rate` has almost no effect.
@@ -651,12 +651,16 @@ A second full review of the code at [#65](https://github.com/MaruStalmach/Cellul
 <a id="bug-13"></a>
 ### BUG-13 - `StateTracker` takes a frame index where it says step number (Medium ✅)
 
+> **Status:** In [#72](https://github.com/MaruStalmach/Cellular-Automata/pull/72) (open).
+
 - **Where:** `tracking/StateTracker.py` (`frame(step_no)`, `to_state(step_no)`), `tracking/playback.py` (`TrackedStatePlayback(step_no=..., stride=...)`)
 - **What:** since `record_every` ([#54](https://github.com/MaruStalmach/Cellular-Automata/pull/54)), recorded frames are no longer one per step, but these functions still index the list of frames. With `steps=[0, 5, 10, 12]`, `to_state(step_no=2)` returns step 10. The replay `stride` also counts frames.
 - **Fix:** either rename the parameter to `frame_idx` and document it, or look the step up with `self.steps.index(step_no)` and raise if it wasn't recorded. Test with `record_every > 1` (the current test records only steps 0 and 1, where the two are the same).
 
 <a id="bug-14"></a>
 ### BUG-14 - Multi-layer species or biofilm keys crash `GutDrift` and `Diffusion` (Medium ✅)
+
+> **Status:** In [#71](https://github.com/MaruStalmach/Cellular-Automata/pull/71) (open).
 
 - **Where:** `rules/GutDrift.py:61`, `rules/Diffusion.py:86-88`
 - **What:**
@@ -667,6 +671,8 @@ A second full review of the code at [#65](https://github.com/MaruStalmach/Cellul
 <a id="bug-15"></a>
 ### BUG-15 - Values wrap silently when written to integer keys (Medium ✅)
 
+> **Status:** In [#73](https://github.com/MaruStalmach/Cellular-Automata/pull/73) (open).
+
 - **Where:** `State.py:96-100` (`_check_fits`), `State.py` `__setitem__`
 - **What:**
   - `_check_fits` returns early for float results, so a float initialiser on a `uint8` key wraps (`-1.0 → 255`, `300.7 → 44`). The README and [ARCH-5](#arch-5) say overflow raises.
@@ -675,6 +681,8 @@ A second full review of the code at [#65](https://github.com/MaruStalmach/Cellul
 
 <a id="bug-16"></a>
 ### BUG-16 - Inputs that are never validated (Medium ✅)
+
+> **Status:** In [#73](https://github.com/MaruStalmach/Cellular-Automata/pull/73) (open).
 
 Each of these fails late, with a confusing error, or silently does the wrong thing:
 
@@ -691,6 +699,8 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
 <a id="bug-17"></a>
 ### BUG-17 - Tracker save/load edge cases (Low ✅)
 
+> **Status:** In [#72](https://github.com/MaruStalmach/Cellular-Automata/pull/72) (open).
+
 - `Sim.step()` returns `-1` immediately when `max_steps=0` and never calls `save_tracker()`, so no file is written.
 - `StateTracker.save()` adds a timestamp when no name is given, but `load()` with no name looks for `tracked_simulation.npz`, which gives `FileNotFoundError`. Drop the default in `load()`.
 - `StateTracker.load()` rebuilds the geometry without its neighbourhood (always Moore). Save the neighbourhood name in the metadata.
@@ -698,12 +708,16 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
 <a id="bug-18"></a>
 ### BUG-18 - GIFs are written with 0 ms frames (Low ✅)
 
+> **Status:** In [#78](https://github.com/MaruStalmach/Cellular-Automata/pull/78) (open).
+
 - **Where:** `examples/generate_gif.py:88-96`
 - **What:** the frame duration is computed in seconds (`1 / fps`), but the imageio pillow GIF writer expects milliseconds, so `duration=0.1` is stored as 0 ms and the GIF plays as fast as the viewer allows.
 - **Fix:** multiply by 1000; add a test that reads back the frame duration.
 
 <a id="res-5"></a>
 ### RES-5 - Bayesian optimisation behaves like random search (High ✅)
+
+> **Status:** In [#69](https://github.com/MaruStalmach/Cellular-Automata/pull/69) (open).
 
 - **Where:** `research/bioreactor/scripts/bayesian_optimization.py:98-113` (GP/EI), `:252-253` (initial points), `:155-170` (configs), `:231-249` (resume)
 - **What:**
@@ -716,6 +730,8 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
 <a id="res-6"></a>
 ### RES-6 - Screening runs: reproducibility, memory and generated files (Medium)
 
+> **Status:** In [#70](https://github.com/MaruStalmach/Cellular-Automata/pull/70) (open).
+
 - **No simulation seed** (`screening.py:214`): `run_screening_trial` calls `save_screening_config` without `seed=`, so each simulation draws a new seed. Re-running a saved `config_path` gives a different RMSE, and simulation noise is mixed into the ranking that `analyze_screening.py` makes. Fix: pass one fixed seed for all trials (as BO does) or derive one per trial from `rng`.
 - **Memory** ✅ (`screening.py:116-121`, `configs/bo.json`): the tracker records all 14 keys at all 1249 steps (about 593 MB, then `np.stack` copies it, so about 1.2 GB peak) in order to use 12 keys at 25 steps. Fix: set the tracker `keys` to `BACTERIA_KEYS` and `record_every: 2` (every measurement time is a multiple of 2 steps), or count abundances during the run.
 - **Generated configs in git** ✅: `research/bioreactor/configs/screening_runs/` holds two tracked generated files (`bo_9.json`, `full18_8.json`) and isn't git-ignored, so every script run dirties the tree. Fix: ignore the folder and `git rm --cached` the two files. If they are worth keeping, they belong on the `results` branch ([HYG-5](#hyg-5)).
@@ -723,11 +739,15 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
 <a id="hyg-6"></a>
 ### HYG-6 - Unused code and dependencies (Low ✅)
 
+> **Status:** In [#77](https://github.com/MaruStalmach/Cellular-Automata/pull/77) (open): the dead `Geometry` helpers are deleted; `h5py` is dropped; `matplotlib` and `scipy` move to the `research` extra, so the core depends on numpy only.
+
 - `Geometry.neighbours_of` (`Geometry.py:37`) and `Geometry.generate_neighbourhood_matrix` (`:76`) are used only by tests since [#61](https://github.com/MaruStalmach/Cellular-Automata/pull/61). `generate_neighbourhood_matrix` is the only reason `Geometry` imports `scipy`. Delete them with their tests, or mark them as public API on purpose.
 - `pyproject.toml`: nothing imports `h5py`, and only `tools/profiling/monitoring_sim.py` uses `matplotlib`. Drop `h5py` and move `matplotlib` to the `research` extra.
 
 <a id="hyg-7"></a>
 ### HYG-7 - `Renderer.py` does too much (Low)
+
+> **Status:** In [#81](https://github.com/MaruStalmach/Cellular-Automata/pull/81) (open). Not tried with a real window yet.
 
 - **Where:** `rendering/Renderer.py` (745 lines)
 - **What:**
@@ -744,6 +764,8 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
 <a id="test-4"></a>
 ### TEST-4 - Test gaps found on 2026-11-25 (Medium)
 
+> **Status:** Layered-key fixtures in [#71](https://github.com/MaruStalmach/Cellular-Automata/pull/71), tracker `record_every` lookups in [#72](https://github.com/MaruStalmach/Cellular-Automata/pull/72), detachment with species in [#66](https://github.com/MaruStalmach/Cellular-Automata/pull/66). Scheduler order, seeded fixtures (106 → 63 warnings), the `_layer_count` docstring and the fairness-test notes are in [#80](https://github.com/MaruStalmach/Cellular-Automata/pull/80). All open.
+
 - `BiofilmDetachment` with detachment and `species_keys` together ([BUG-12](#bug-12)).
 - Layered species and biofilm keys in the rule fixtures ([BUG-14](#bug-14)).
 - `StateTracker` lookups with `record_every > 1` ([BUG-13](#bug-13)).
@@ -759,6 +781,12 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
 - **Plan commits in every PR:** each of #53-#65 ends with a commit to this file, on the same lines (header, summary table, steps, PR tree). Amending a lower PR means a conflicting rebase up to 13 PRs deep, and the plan already marks unmerged PRs as fixed. From now on, update the plan once per landing, in its own PR (like this one), and mark unmerged fixes as "in #N (open)".
 - **#65 must land with a merge commit** all the way to `main`. A squash or rebase changes the hash in `.git-blame-ignore-revs`, and it stops working.
 - **Labels:** #62's commit is tagged PERF-2 but is mostly cross-section fixes; HYG-4 is used by both #55 and #64; #54 and #64 each bundle a second topic. All of this is disclosed in the descriptions, so nothing needs to change; keep it to one topic per PR from now on.
+- **What happened on 2026-12-04:**
+  - #53-#65 again merged into their parent branches. #75 then landed them on `main` with new commit hashes, so `.git-blame-ignore-revs` pointed at a commit `main` doesn't have. It is fixed in the PR that brings this plan to `main`.
+  - #67 (this plan update) stayed behind on `chore/ruff-format`.
+  - PRs built on the old branches (#69-#73) conflict with `main` until they are rebased onto it.
+  - GitHub refuses to change #66's target ("part of a stack"), so #66 has to be removed from the stack before it can target `main`.
+  - Turn on "Automatically delete head branches" so GitHub moves each PR's target itself.
 - **#42 needs changes:**
   - Its title says "update code", but it adds only two raw gut TSVs (about 1.6 MB, no code).
   - The files sit in `research/gut/` instead of `research/gut/data/`.
@@ -815,14 +843,14 @@ Each step is meant to be **one small PR** that keeps tests green. Steps within a
 
 These are numbered after the existing steps so earlier references stay valid. None of them needs a decision, and they can be done before Phase 3. Steps 27-29 come first: they change results or block the gut work.
 
-27. **[BUG-12](#bug-12):** `BiofilmDetachment` attachment reads the biofilm as it was before detachment, plus a test with species and rate 1. Do this before step 19. *Done when:* the new test fails on the old code and passes.
-28. **[RES-5](#res-5):** standardise the GP scores and fit the length scale and noise (or switch to `optuna`/`scikit-optimize`), use one Sobol sampler, put the seed in the config name, and check settings on resume. *Done when:* a test on a toy function shows EI is highest near the best observed point.
-29. **[RES-6](#res-6):** seeded screening trials, a tracker limited to the bacteria keys with `record_every: 2`, and `configs/screening_runs/` git-ignored.
-30. **[BUG-14](#bug-14) + [TEST-4](#test-4) layered-key fixtures:** `_cell_mask` in `GutDrift` and `Diffusion`; rule fixtures with layered species and biofilm keys.
-31. **[BUG-13](#bug-13) + [BUG-17](#bug-17):** tracker step lookup, saving when `max_steps=0`, the `load()` default, and the neighbourhood in the metadata.
-32. **[BUG-15](#bug-15) + [BUG-16](#bug-16):** range checks on writes and initialisers; input validation in `Rule`, `Sim`, `Geometry`, `Diffusion`, `Inoculation`, `Callback` and `get_real_data`. One PR per class if it gets large.
-33. **Small items:** [BUG-18](#bug-18) GIF duration, [HYG-6](#hyg-6) unused code and dependencies, and the rest of [TEST-4](#test-4) (scheduler order, seeded fixtures, the `_layer_count` docstring).
-34. **[HYG-7](#hyg-7):** split `Renderer.py`. Low priority; best done with the [HYG-3](#hyg-3---naming--layout-medium) rename.
+27. **[BUG-12](#bug-12):** `BiofilmDetachment` attachment reads the biofilm as it was before detachment, plus a test with species and rate 1. Do this before step 19. *Done when:* the new test fails on the old code and passes. *Status: In [#66](https://github.com/MaruStalmach/Cellular-Automata/pull/66). Open.*
+28. **[RES-5](#res-5):** standardise the GP scores and fit the length scale and noise (or switch to `optuna`/`scikit-optimize`), use one Sobol sampler, put the seed in the config name, and check settings on resume. *Done when:* a test on a toy function shows EI is highest near the best observed point. *Status: In [#69](https://github.com/MaruStalmach/Cellular-Automata/pull/69). Open.*
+29. **[RES-6](#res-6):** seeded screening trials, a tracker limited to the bacteria keys with `record_every: 2`, and `configs/screening_runs/` git-ignored. *Status: In [#70](https://github.com/MaruStalmach/Cellular-Automata/pull/70). Open.*
+30. **[BUG-14](#bug-14) + [TEST-4](#test-4) layered-key fixtures:** `_cell_mask` in `GutDrift` and `Diffusion`; rule fixtures with layered species and biofilm keys. *Status: In [#71](https://github.com/MaruStalmach/Cellular-Automata/pull/71). Open.*
+31. **[BUG-13](#bug-13) + [BUG-17](#bug-17):** tracker step lookup, saving when `max_steps=0`, the `load()` default, and the neighbourhood in the metadata. *Status: In [#72](https://github.com/MaruStalmach/Cellular-Automata/pull/72). Open.*
+32. **[BUG-15](#bug-15) + [BUG-16](#bug-16):** range checks on writes and initialisers; input validation in `Rule`, `Sim`, `Geometry`, `Diffusion`, `Inoculation`, `Callback` and `get_real_data`. One PR per class if it gets large. *Status: In [#73](https://github.com/MaruStalmach/Cellular-Automata/pull/73). Open.*
+33. **Small items:** [BUG-18](#bug-18) GIF duration, [HYG-6](#hyg-6) unused code and dependencies, and the rest of [TEST-4](#test-4) (scheduler order, seeded fixtures, the `_layer_count` docstring). *Status: In [#78](https://github.com/MaruStalmach/Cellular-Automata/pull/78), [#77](https://github.com/MaruStalmach/Cellular-Automata/pull/77) and [#80](https://github.com/MaruStalmach/Cellular-Automata/pull/80). Open.*
+34. **[HYG-7](#hyg-7):** split `Renderer.py`. Low priority; best done with the [HYG-3](#hyg-3---naming--layout-medium) rename. *Status: In [#81](https://github.com/MaruStalmach/Cellular-Automata/pull/81). Open.*
 
 Process for these PRs ([PROC-1](#proc-1)): one topic per PR, and update this plan once per landing rather than in every PR.
 
