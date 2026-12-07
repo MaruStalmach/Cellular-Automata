@@ -6,10 +6,12 @@
 ##############################################################
 
 import argparse
+from collections.abc import Sequence
 from pathlib import Path
 
 import imageio.v2 as imageio
 import numpy as np
+from numpy.typing import ArrayLike
 
 from cellular_automata.tracking.playback import frame_for_keys, parse_keys
 from cellular_automata.tracking.StateTracker import StateTracker, TrackedStatePlayback
@@ -25,7 +27,7 @@ def frame_duration_ms(n_frames: int, fps: float, duration: float | None) -> floa
     return 1000.0 / fps
 
 
-def write_gif(output_path: Path, frames: list[np.ndarray], frame_ms: float, loop: int) -> None:
+def write_gif(output_path: Path, frames: Sequence[ArrayLike], frame_ms: float, loop: int) -> None:
     imageio.mimsave(output_path, frames, duration=frame_ms, loop=loop)
 
 
