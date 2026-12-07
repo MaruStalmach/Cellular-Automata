@@ -438,7 +438,7 @@ def test_cells_detached_this_step_do_not_reattach():
 def test_floating_bacterium_on_biofilm_that_stays_still_attaches():
     geometry = _geometry()
     state = _detachment_state(geometry)
-    state["biofilm"][2, 0, 2] = 1  
+    state["biofilm"][2, 0, 2] = 1
     state["A"][2, 1, 2] = 1
     state["floating_bacteria"][2, 1, 2] = 1
     rule = _seeded(
