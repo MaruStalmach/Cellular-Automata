@@ -9,10 +9,7 @@ description = "Configurable 3D cellular automaton for simulating microbial commu
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "h5py>=3.16.0",
-    "matplotlib>=3.11.1",
     "numpy>=2.4.6",
-    "scipy>=1.17.1",
 ]
 
 [project.optional-dependencies]
@@ -26,8 +23,10 @@ render = [
 # extra packages used by examples/, research/ and tools/ (not needed by the library itself)
 research = [
     "imageio>=2.34",
+    "matplotlib>=3.11.1",
     "pandas>=2.2",
     "psutil>=5.9",
+    "scipy>=1.17.1",
 ]
 
 [dependency-groups]
@@ -54,7 +53,7 @@ warn_unused_ignores = true
 
 # no type information published for these
 [[tool.mypy.overrides]]
-module = ["glfw", "glfw.*", "OpenGL", "OpenGL.*", "scipy", "scipy.*", "glm"]
+module = ["glfw", "glfw.*", "OpenGL", "OpenGL.*", "glm"]
 ignore_missing_imports = true
 
 [tool.ruff]
