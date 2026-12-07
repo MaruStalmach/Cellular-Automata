@@ -173,16 +173,22 @@ def build_sparse_interactions(
 
 
 def save_screening_config(
-    interactions, run_no: int, config_name: str = "screen", seed: int | None = None
+    interactions,
+    run_no: int | str,
+    config_name: str = "screen",
+    seed: int | None = None,
+    run_dir: str = "",
 ):
-    """Write configs/screening_runs/<config_name>_<run_no>.json for one scoring run.
+    """Write `configs/screening_runs/<run_dir>/<config_name>_<run_no>.json` for one scoring run.
 
-    The config is configs/<config_name>.json with `interactions`, `seed` (if given) as
+    The config is `configs/<config_name>.json` with `interactions`, `seed` (if given) as
     `sim.seed`, and a tracker that records only BACTERIA_KEYS every RECORD_EVERY steps.
+    `run_no` is any label that makes the file name unique, e.g. `"3_seed7"`, and
+    `run_dir` an optional subfolder that keeps one run's configs apart from another's.
     """
     base_dir = STUDY_DIR / "configs"
-    config_dir = base_dir / "screening_runs"
-    config_dir.mkdir(exist_ok=True)
+    config_dir = base_dir / "screening_runs" / run_dir
+    config_dir.mkdir(parents=True, exist_ok=True)
 
     template_path = base_dir / f"{config_name}.json"
     with open(template_path, "r", encoding="utf-8") as f:
