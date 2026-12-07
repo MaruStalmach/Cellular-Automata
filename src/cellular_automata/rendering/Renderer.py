@@ -260,7 +260,8 @@ class CARenderer:
         # ssbo
         self.ssbo = glGenBuffers(1)
         self._ssbo_bytes = 0
-        self._upload(self.ca_state)
+        # uploads the state and sets grid_size, Ualpha and num_cells (whole grid: no cut yet)
+        self._show()
 
         window_width = glGetUniformLocation(self.transShader.program, "window_width")
         glUniform1f(window_width, self.width)
@@ -277,19 +278,8 @@ class CARenderer:
         p_loc = glGetUniformLocation(self.transShader.program, "projection")
         glUniformMatrix4fv(p_loc, 1, GL_FALSE, glm.value_ptr(p))
 
-        grid_size = glGetUniformLocation(self.transShader.program, "grid_size")
-        glUniform3f(
-            grid_size,
-            self.ca_state.shape[-3],
-            self.ca_state.shape[-2],
-            self.ca_state.shape[-1],
-        )
-
         n_keys = glGetUniformLocation(self.transShader.program, "n_keys")
         glUniform1i(n_keys, keys_to_render)
-
-        alpha = glGetUniformLocation(self.transShader.program, "Ualpha")
-        glUniform1f(alpha, self.alpha)
 
         # send pvm to soild  shader
         self.solidShader.use_program()

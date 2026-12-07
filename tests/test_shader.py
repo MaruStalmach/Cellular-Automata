@@ -366,6 +366,44 @@ def test_cross_section_layer_is_clamped_to_the_cut_axis(built_renderer):
     assert renderer.layer == 3
 
 
+@pytest.fixture
+def uniforms(built_renderer, monkeypatch):
+    """Records the last value set for each (program, uniform name) pair from now on."""
+    _, _, module = built_renderer
+    values = {}
+    monkeypatch.setattr(module, "glGetUniformLocation", lambda program, name: (program, name))
+    for setter in ("glUniform1f", "glUniform1i", "glUniform3f"):
+        monkeypatch.setattr(
+            module, setter, lambda location, *value: values.__setitem__(location, value)
+        )
+    return values
+
+
+def _build(module, state, **kwargs):
+    return module.CARenderer(state, 64, 64, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "shape, keys, grid", [((4, 5, 6), 1, (4, 5, 6)), ((2, 4, 5, 6), 2, (4, 5, 6))]
+)
+def test_construction_sets_the_whole_grid_uniforms(built_renderer, uniforms, shape, keys, grid):
+    import numpy as np
+
+    _, uploads, module = built_renderer
+    del uploads[:]
+
+    renderer = _build(module, np.ones(shape), keys_to_render=keys)
+
+    trans = renderer.transShader.program
+    assert uniforms[(trans, "grid_size")] == grid
+    assert uniforms[(trans, "Ualpha")] == (0.2,)
+    assert uniforms[(trans, "n_keys")] == (keys,)
+    assert uniforms[(trans, "window_width")] == (64,)
+    assert uniforms[(trans, "window_height")] == (64,)
+    assert [(kind, data.shape) for kind, data in uploads] == [("alloc", shape)]
+    assert renderer.num_cells == 120
+
+
 def test_no_fake_backed_rendering_module_is_left_behind():
     """Runs after the faked tests in this file; they must have restored sys.modules."""
     import cellular_automata.rendering as rendering
