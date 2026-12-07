@@ -59,6 +59,6 @@ jobs:
       - name: Ruff format
         run: uv run ruff format --check .
 
-      # with the render extra, so the renderer is checked against PyGLM's types as it is locally
+      # with the render and research extras, so the renderer and the scripts are checked against the libraries they import
       - name: Type check
-        run: uv run --extra render mypy
+        run: uv run --extra render --extra research mypy
