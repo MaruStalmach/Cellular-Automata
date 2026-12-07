@@ -243,7 +243,71 @@ class CARenderer:
         glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, ctypes.c_void_p(12))
         glBindVertexArray(0)
 
-        # setup FBOs
+        self._setup_framebuffers()
+
+        m = glm.identity(glm.mat4)
+        self.v = self.camera.get_view_matrix()
+        p = glm.perspective(
+            glm.radians(60.0),
+            self.width / self.height,
+            1.0,
+            max(init_state.shape) * 7.0,
+        )
+
+        # send uniforms
+        self.transShader.use_program()
+        # ssbo
+        self.ssbo = glGenBuffers(1)
+        self._ssbo_bytes = 0
+        self._upload(self.ca_state)
+
+        window_width = glGetUniformLocation(self.transShader.program, "window_width")
+        glUniform1f(window_width, self.width)
+
+        window_height = glGetUniformLocation(self.transShader.program, "window_height")
+        glUniform1f(window_height, self.height)
+
+        m_loc = glGetUniformLocation(self.transShader.program, "model")
+        glUniformMatrix4fv(m_loc, 1, GL_FALSE, glm.value_ptr(m))
+
+        v_loc = glGetUniformLocation(self.transShader.program, "view")
+        glUniformMatrix4fv(v_loc, 1, GL_FALSE, glm.value_ptr(self.v))
+
+        p_loc = glGetUniformLocation(self.transShader.program, "projection")
+        glUniformMatrix4fv(p_loc, 1, GL_FALSE, glm.value_ptr(p))
+
+        grid_size = glGetUniformLocation(self.transShader.program, "grid_size")
+        glUniform3f(
+            grid_size,
+            self.ca_state.shape[-3],
+            self.ca_state.shape[-2],
+            self.ca_state.shape[-1],
+        )
+
+        n_keys = glGetUniformLocation(self.transShader.program, "n_keys")
+        glUniform1i(n_keys, keys_to_render)
+
+        alpha = glGetUniformLocation(self.transShader.program, "Ualpha")
+        glUniform1f(alpha, self.alpha)
+
+        # send pvm to soild  shader
+        self.solidShader.use_program()
+
+        # make smaller cube
+        m = glm.scale(glm.vec3(0.3, 0.3, 0.3)) * m  # type: ignore[attr-defined]  # missing from PyGLM's stubs
+
+        m_loc = glGetUniformLocation(self.solidShader.program, "model")
+        glUniformMatrix4fv(m_loc, 1, GL_FALSE, glm.value_ptr(m))
+
+        v_loc = glGetUniformLocation(self.solidShader.program, "view")
+        glUniformMatrix4fv(v_loc, 1, GL_FALSE, glm.value_ptr(self.v))
+
+        p_loc = glGetUniformLocation(self.solidShader.program, "projection")
+        glUniformMatrix4fv(p_loc, 1, GL_FALSE, glm.value_ptr(p))
+
+    def _setup_framebuffers(self) -> None:
+        """Create the opaque FBO (colour + depth) and the weighted-blended transparency FBO
+        (accumulation + revealage, sharing the opaque depth texture)."""
         self.opqFBO = glGenFramebuffers(1)
         self.transFBO = glGenFramebuffers(1)
 
@@ -325,66 +389,6 @@ class CARenderer:
 
         self._check_framebuffer("transparent")
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
-
-        m = glm.identity(glm.mat4)
-        self.v = self.camera.get_view_matrix()
-        p = glm.perspective(
-            glm.radians(60.0),
-            self.width / self.height,
-            1.0,
-            max(init_state.shape) * 7.0,
-        )
-
-        # send uniforms
-        self.transShader.use_program()
-        # ssbo
-        self.ssbo = glGenBuffers(1)
-        self._ssbo_bytes = 0
-        self._upload(self.ca_state)
-
-        window_width = glGetUniformLocation(self.transShader.program, "window_width")
-        glUniform1f(window_width, self.width)
-
-        window_height = glGetUniformLocation(self.transShader.program, "window_height")
-        glUniform1f(window_height, self.height)
-
-        m_loc = glGetUniformLocation(self.transShader.program, "model")
-        glUniformMatrix4fv(m_loc, 1, GL_FALSE, glm.value_ptr(m))
-
-        v_loc = glGetUniformLocation(self.transShader.program, "view")
-        glUniformMatrix4fv(v_loc, 1, GL_FALSE, glm.value_ptr(self.v))
-
-        p_loc = glGetUniformLocation(self.transShader.program, "projection")
-        glUniformMatrix4fv(p_loc, 1, GL_FALSE, glm.value_ptr(p))
-
-        grid_size = glGetUniformLocation(self.transShader.program, "grid_size")
-        glUniform3f(
-            grid_size,
-            self.ca_state.shape[-3],
-            self.ca_state.shape[-2],
-            self.ca_state.shape[-1],
-        )
-
-        n_keys = glGetUniformLocation(self.transShader.program, "n_keys")
-        glUniform1i(n_keys, keys_to_render)
-
-        alpha = glGetUniformLocation(self.transShader.program, "Ualpha")
-        glUniform1f(alpha, self.alpha)
-
-        # send pvm to soild  shader
-        self.solidShader.use_program()
-
-        # make smaller cube
-        m = glm.scale(glm.vec3(0.3, 0.3, 0.3)) * m  # type: ignore[attr-defined]  # missing from PyGLM's stubs
-
-        m_loc = glGetUniformLocation(self.solidShader.program, "model")
-        glUniformMatrix4fv(m_loc, 1, GL_FALSE, glm.value_ptr(m))
-
-        v_loc = glGetUniformLocation(self.solidShader.program, "view")
-        glUniformMatrix4fv(v_loc, 1, GL_FALSE, glm.value_ptr(self.v))
-
-        p_loc = glGetUniformLocation(self.solidShader.program, "projection")
-        glUniformMatrix4fv(p_loc, 1, GL_FALSE, glm.value_ptr(p))
 
     @staticmethod
     def _check_framebuffer(name: str) -> None:
