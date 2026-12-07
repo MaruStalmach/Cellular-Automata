@@ -92,6 +92,7 @@ from OpenGL.GL import (
 )
 
 from cellular_automata.rendering.Camera import Camera
+from cellular_automata.rendering.cross_section import cross_section_view
 from cellular_automata.rendering.geometry_data import CUBE_VERTICES, QUAD_VERTICES
 from cellular_automata.rendering.Shader import ShaderError, build_shader
 
@@ -437,17 +438,14 @@ class CARenderer:
         """Upload what is visible (the whole grid, or one cross-section layer) and set
         the shader's grid size, alpha and instance count to match."""
         self.transShader.use_program()
-        grid_shape = self._grid_shape()
         if self.cross_section:
-            self.layer = int(np.clip(self.layer, 0, grid_shape[self.cs_axis] - 1))
-            # keys are stacked on a leading axis when there are several
-            sel: list[slice | int] = [slice(None)] * self.ca_state.ndim
-            sel[self.ca_state.ndim - 3 + self.cs_axis] = self.layer
-            visible = self.ca_state[tuple(sel)]
-            grid_shape[self.cs_axis] = 1
+            visible, grid_shape, self.layer = cross_section_view(
+                self.ca_state, self.cs_axis, self.layer
+            )
             alpha = self.c_aplha
         else:
             visible = self.ca_state
+            grid_shape = self._grid_shape()
             alpha = self.alpha
 
         glUniform3f(glGetUniformLocation(self.transShader.program, "grid_size"), *grid_shape)
