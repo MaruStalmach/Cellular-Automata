@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.4.6",
+    "scipy>=1.17.1",
 ]
 
 [project.optional-dependencies]
@@ -26,7 +27,6 @@ research = [
     "matplotlib>=3.11.1",
     "pandas>=2.2",
     "psutil>=5.9",
-    "scipy>=1.17.1",
 ]
 
 [dependency-groups]
@@ -53,7 +53,7 @@ warn_unused_ignores = true
 
 # no type information published for these
 [[tool.mypy.overrides]]
-module = ["glfw", "glfw.*", "OpenGL", "OpenGL.*", "glm"]
+module = ["glfw", "glfw.*", "OpenGL", "OpenGL.*", "scipy", "scipy.*", "glm"]
 ignore_missing_imports = true
 
 [tool.ruff]

@@ -83,6 +83,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
+    { name = "scipy" },
 ]
 
 [package.optional-dependencies]
@@ -97,7 +98,6 @@ research = [
     { name = "matplotlib" },
     { name = "pandas" },
     { name = "psutil" },
-    { name = "scipy" },
 ]
 
 [package.dev-dependencies]
@@ -118,7 +118,7 @@ requires-dist = [
     { name = "pyglm", marker = "extra == 'render'", specifier = ">=2.8.3" },
     { name = "pyopengl", marker = "extra == 'render'", specifier = ">=3.1.10" },
     { name = "pyopengl-accelerate", marker = "extra == 'render'", specifier = ">=3.1.10" },
-    { name = "scipy", marker = "extra == 'research'", specifier = ">=1.17.1" },
+    { name = "scipy", specifier = ">=1.17.1" },
 ]
 provides-extras = ["render", "research"]
 
