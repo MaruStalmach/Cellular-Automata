@@ -92,6 +92,7 @@ from OpenGL.GL import (
 )
 
 from cellular_automata.rendering.Camera import Camera
+from cellular_automata.rendering.geometry_data import CUBE_VERTICES, QUAD_VERTICES
 from cellular_automata.rendering.Shader import ShaderError, build_shader
 
 
@@ -219,179 +220,22 @@ class CARenderer:
         glEnable(GL_CULL_FACE)
         glCullFace(GL_BACK)
 
-        # cube vertices
-        vertices = np.array(
-            [
-                # bottom
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                # front
-                -0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                # top
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                # back
-                -0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                # left
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                # right
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-            ],
-            dtype=np.float32,
-        )
-
         vbo = glGenBuffers(1)
         self.vao = glGenVertexArrays(1)
         glBindVertexArray(self.vao)
         glBindBuffer(GL_ARRAY_BUFFER, vbo)
 
-        glBufferData(GL_ARRAY_BUFFER, vertices.nbytes, vertices, GL_STATIC_DRAW)
+        glBufferData(GL_ARRAY_BUFFER, CUBE_VERTICES.nbytes, CUBE_VERTICES, GL_STATIC_DRAW)
 
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 12, ctypes.c_void_p(0))
         glEnableVertexAttribArray(0)
         glBindVertexArray(0)
 
-        quadVertices = np.array(
-            [
-                -1.0,
-                -1.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                -1.0,
-                0.0,
-                1.0,
-                0.0,
-                1.0,
-                1.0,
-                0.0,
-                1.0,
-                1.0,
-                1.0,
-                1.0,
-                0.0,
-                1.0,
-                1.0,
-                -1.0,
-                1.0,
-                0.0,
-                0.0,
-                1.0,
-                -1.0,
-                -1.0,
-                0.0,
-                0.0,
-                0.0,
-            ],
-            dtype=np.float32,
-        )
-
         quadVbo = glGenBuffers(1)
         self.quadVao = glGenVertexArrays(1)
         glBindVertexArray(self.quadVao)
         glBindBuffer(GL_ARRAY_BUFFER, quadVbo)
-        glBufferData(GL_ARRAY_BUFFER, quadVertices.nbytes, quadVertices, GL_STATIC_DRAW)
+        glBufferData(GL_ARRAY_BUFFER, QUAD_VERTICES.nbytes, QUAD_VERTICES, GL_STATIC_DRAW)
         glEnableVertexAttribArray(0)
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, ctypes.c_void_p(0))
         glEnableVertexAttribArray(1)
