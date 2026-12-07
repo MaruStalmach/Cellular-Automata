@@ -29,6 +29,8 @@ def test_configs_were_found():
 def test_config_builds_simulation(config_path: Path, tmp_path: Path):
     data = json.loads(config_path.read_text())
     data["sim"]["render"] = False
+    # keep a config's own seed; seed the rest so the unseeded-run warning stays quiet here
+    data["sim"].setdefault("seed", 0)
     headless_config = tmp_path / config_path.name
     headless_config.write_text(json.dumps(data))
 
@@ -44,7 +46,9 @@ def test_readme_example_config_builds_simulation(tmp_path: Path):
     blocks = re.findall(r"```json\n(.*?)```", readme, flags=re.DOTALL)
     assert len(blocks) == 1, "expected exactly one JSON example in README.md"
     config_path = tmp_path / "readme_example.json"
-    config_path.write_text(blocks[0])
+    data = json.loads(blocks[0])
+    data["sim"].setdefault("seed", 0)  # quiet the unseeded-run warning (tested in test_seeding)
+    config_path.write_text(json.dumps(data))
 
     ca_sim, renderer = parse_json(config_path)
 
