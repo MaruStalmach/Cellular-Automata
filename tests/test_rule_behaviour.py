@@ -448,6 +448,8 @@ def test_decay_never_creates_cells(seed):
 
 
 def test_growth_picks_each_empty_neighbour_equally_often():
+    """Power: each cell's share is 1/26 = 3.85% +- 0.38% (1 SE); the +-35 bound is 3.5 SE,
+    so a cell whose true share is outside ~2.5-5.2% (a ~1.35x bias) fails."""
     geometry = _geometry()
     counts = np.zeros(geometry.size, dtype=int)
     for seed in range(2600):
@@ -466,6 +468,8 @@ def test_growth_picks_each_empty_neighbour_equally_often():
 
 
 def test_two_species_competing_for_one_cell_win_equally_often():
+    """Power: A's win share is 50% +- 1.1% (1 SE); the +-100 bound is 4.5 SE,
+    so a true win share outside ~45-55% fails."""
     geometry = _geometry(size=(1, 1, 3))
     wins = {"A": 0, "B": 0}
     for seed in range(2000):
@@ -482,6 +486,8 @@ def test_two_species_competing_for_one_cell_win_equally_often():
 
 
 def test_utilization_picks_particles_not_cells():
+    """Power: the 3-particle cell's share is 75% +- 0.97% (1 SE); the +-60 bound is 3.1 SE,
+    so a true share outside ~72-78% fails (picking cells, not particles, gives 50%)."""
     # one neighbour holds 3 particles, the other 1: the first should be picked 3x as often
     geometry = _geometry(size=(1, 1, 3))
     picked = np.zeros(2, dtype=int)
