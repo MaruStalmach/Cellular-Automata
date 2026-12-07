@@ -28,7 +28,7 @@ def frame_duration_ms(n_frames: int, fps: float, duration: float | None) -> floa
 
 
 def write_gif(output_path: Path, frames: Sequence[ArrayLike], frame_ms: float, loop: int) -> None:
-    imageio.mimsave(output_path, frames, duration=frame_ms, loop=loop)
+    imageio.mimsave(output_path, list(frames), duration=frame_ms, loop=loop)
 
 
 def main() -> None:
