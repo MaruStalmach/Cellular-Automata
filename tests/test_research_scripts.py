@@ -233,10 +233,19 @@ def test_bo_trial_scores_the_mean_over_its_seeds(monkeypatch, tmp_path):
     monkeypatch.setattr(
         bo,
         "parse_json",
-        lambda path: (SimpleNamespace(max_dt=1800, tracker=SimpleNamespace(steps=None)), None),
+        lambda path: (
+            SimpleNamespace(max_dt=1800, tracker=SimpleNamespace(steps=[0, 2, 4, 5])),
+            None,
+        ),
     )
-    monkeypatch.setattr(bo, "get_relative_sim_data", lambda sim: None)
-    monkeypatch.setattr(bo, "calc_rmse", lambda *args: rmse_by_seed[used_seeds[-1]])
+    monkeypatch.setattr(bo, "get_relative_sim_data", lambda sim: "sim")
+    rmse_calls = []
+
+    def calc_rmse(*args):
+        rmse_calls.append(args)
+        return rmse_by_seed[used_seeds[-1]]
+
+    monkeypatch.setattr(bo, "calc_rmse", calc_rmse)
     results = tmp_path / "bo.csv"
 
     score = bo.run_trial(
@@ -250,6 +259,7 @@ def test_bo_trial_scores_the_mean_over_its_seeds(monkeypatch, tmp_path):
     )
 
     assert used_seeds == [7, 8, 9]
+    assert rmse_calls == [("sim", None, 1800, [0, 2, 4, 5])] * 3
     assert score == pytest.approx(0.4)
     row = pd.read_csv(results).iloc[0]
     assert (row["run_no"], row["seeds"]) == (3, 3)
@@ -292,7 +302,156 @@ def test_screening_main_passes_its_options_through(monkeypatch, tmp_path):
     _, data, base, kwargs = calls[0]
     assert (data, base) == ("bio3", {"from": "bo"})
     assert (kwargs["config_name"], kwargs["active_pairs"], kwargs["value_scale"]) == ("bo", 5, 0.3)
+    assert [c[3]["seed"] for c in calls] == [1, 1]
     assert len(pd.read_csv(output)) == 2
+
+
+# --- screening runs: seeds, tracker memory (RES-6) ---------------------------------
+
+
+TRACKED_STEPS = [0, 2, 4, 5]
+
+
+def _stub_trial_sim(screening, monkeypatch, used_configs, rmse_calls=None):
+    """parse_json stub: record the generated config, return a sim that never runs.
+
+    calc_rmse is stubbed too; its arguments go to `rmse_calls` if given.
+    """
+    from types import SimpleNamespace
+
+    def parse(path):
+        config = json.loads(Path(path).read_text())
+        used_configs.append(config)
+        return SimpleNamespace(
+            seed=config["sim"].get("seed"),
+            max_dt=1800,
+            tracker=SimpleNamespace(steps=list(TRACKED_STEPS)),
+        ), None
+
+    def calc_rmse(*args):
+        if rmse_calls is not None:
+            rmse_calls.append(args)
+        return 0.1
+
+    monkeypatch.setattr(screening, "parse_json", parse)
+    monkeypatch.setattr(screening, "get_relative_sim_data", lambda sim: None)
+    monkeypatch.setattr(screening, "calc_rmse", calc_rmse)
+
+
+@pytest.mark.parametrize("seed", [42, 0])
+def test_screening_trial_seeds_its_simulation_through_the_config(monkeypatch, tmp_path, seed):
+    screening = _screening(monkeypatch, tmp_path)
+    used_configs = []
+    _stub_trial_sim(screening, monkeypatch, used_configs)
+    monkeypatch.setattr(screening, "CONFIGS_DIR", tmp_path / "configs")
+
+    result = screening.run_screening_trial(
+        0, None, base_matrix={}, rng=np.random.default_rng(0), seed=seed
+    )
+
+    saved = json.loads((tmp_path / "configs" / result["config_path"]).read_text())
+    assert saved["sim"]["seed"] == seed
+    assert result["seed"] == seed
+
+
+def test_screening_trial_maps_times_through_the_recorded_steps(monkeypatch, tmp_path):
+    """With record_every > 1, frame i is not step i: calc_rmse needs tracker.steps."""
+    screening = _screening(monkeypatch, tmp_path)
+    rmse_calls = []
+    _stub_trial_sim(screening, monkeypatch, [], rmse_calls)
+    monkeypatch.setattr(screening, "CONFIGS_DIR", tmp_path / "configs")
+
+    screening.run_screening_trial(0, "data", base_matrix={}, rng=np.random.default_rng(0), seed=1)
+
+    ((_, data, step_seconds, recorded_steps),) = rmse_calls
+    assert (data, step_seconds, recorded_steps) == ("data", 1800, TRACKED_STEPS)
+
+
+def test_screening_main_gives_every_trial_the_same_recorded_seed(monkeypatch, tmp_path):
+    screening = _screening(monkeypatch, tmp_path)
+    used_configs = []
+    _stub_trial_sim(screening, monkeypatch, used_configs)
+    monkeypatch.setattr(screening, "CONFIGS_DIR", tmp_path / "configs")
+    monkeypatch.setattr(screening, "get_real_data", lambda bio_number: None)
+    output = tmp_path / "out.csv"
+
+    screening.main(["--runs", "3", "--output", str(output)])  # unseeded
+
+    seeds = [config["sim"]["seed"] for config in used_configs]
+    assert len(seeds) == 3 and isinstance(seeds[0], int)
+    assert seeds == [seeds[0]] * 3
+    assert pd.read_csv(output)["seed"].tolist() == seeds
+
+
+def test_screening_seed_reproduces_the_perturbations(monkeypatch, tmp_path):
+    screening = _screening(monkeypatch, tmp_path)
+    used_configs = []
+    _stub_trial_sim(screening, monkeypatch, used_configs)
+    monkeypatch.setattr(screening, "CONFIGS_DIR", tmp_path / "configs")
+    monkeypatch.setattr(screening, "get_real_data", lambda bio_number: None)
+    output = tmp_path / "out.csv"
+
+    screening.main(["--runs", "2", "--output", str(output)])
+    first = pd.read_csv(output)
+    used_configs.clear()
+    screening.main(["--runs", "2", "--seed", str(first["seed"][0]), "--output", str(output)])
+    again = pd.read_csv(output)
+
+    assert again["active_pairs"].tolist() == first["active_pairs"].tolist()
+    assert again["seed"].tolist() == first["seed"].tolist()
+
+
+def test_screening_config_tracks_only_the_bacteria_every_other_step(monkeypatch, tmp_path):
+    screening = _screening(monkeypatch, tmp_path)
+
+    path = screening.save_screening_config({}, run_no=1, seed=1)
+
+    tracker = json.loads(path.read_text())["tracker"]
+    assert tracker["name"] == "StateTracker"
+    assert tracker["args"]["keys"] == screening.BACTERIA_KEYS
+    assert tracker["args"]["record_every"] == 2
+
+
+@pytest.mark.parametrize("config_name", ["screen", "bo"])
+@pytest.mark.parametrize("bio_number", [1, 2, 3, 4])
+def test_screening_tracker_records_every_measurement_time(
+    monkeypatch, tmp_path, config_name, bio_number
+):
+    """Every measurement time falls on a step the thinned tracker records."""
+    screening = _screening(monkeypatch, tmp_path)
+    shutil.copy(REPO_ROOT / f"research/bioreactor/configs/{config_name}.json", tmp_path / "configs")
+    path = screening.save_screening_config({}, run_no=1, config_name=config_name, seed=1)
+    ca_sim, _ = screening.parse_json(path)  # builds the simulation, doesn't run it
+    record_every = ca_sim.tracker.record_every
+    recorded = [
+        s for s in range(ca_sim.max_steps + 1) if s % record_every == 0 or s == ca_sim.max_steps
+    ]
+    monkeypatch.setattr(screening, "STUDY_DIR", REPO_ROOT / "research" / "bioreactor")
+    data = screening.get_real_data(bio_number)
+
+    frames = screening.frames_for_times(data["time"].values, ca_sim.max_dt, recorded, len(recorded))
+
+    assert len(frames) == len(data)
+    assert list(ca_sim.tracker.history) == screening.BACTERIA_KEYS
+
+
+def test_relative_sim_data_counts_occupied_cells_per_frame(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    screening = _screening(monkeypatch, tmp_path)
+    keys = screening.BACTERIA_KEYS
+    frames = {key: [np.zeros((2, 2), dtype=np.uint8) for _ in range(2)] for key in keys}
+    frames[keys[0]][0][0, 0] = 1
+    frames[keys[1]][0][:, 0] = 1
+    frames[keys[1]][1][0, 0] = 1
+    sim = SimpleNamespace(step=lambda: 1, tracker=SimpleNamespace(history=frames))
+
+    relative = screening.get_relative_sim_data(sim)
+
+    assert relative.shape == (len(keys), 2)
+    np.testing.assert_allclose(relative[:2, 0], [1 / 3, 2 / 3])
+    np.testing.assert_allclose(relative[:2, 1], [0, 1])
+    np.testing.assert_allclose(relative.sum(axis=0), [1, 1])
 
 
 # --- the BO surrogate, initial points, configs and resume (RES-5) ----------------------
