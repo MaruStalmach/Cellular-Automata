@@ -6,13 +6,29 @@
 ##############################################################
 
 import argparse
+from collections.abc import Sequence
 from pathlib import Path
 
 import imageio.v2 as imageio
 import numpy as np
+from numpy.typing import ArrayLike
 
 from cellular_automata.tracking.playback import frame_for_keys, parse_keys
 from cellular_automata.tracking.StateTracker import StateTracker, TrackedStatePlayback
+
+
+def frame_duration_ms(n_frames: int, fps: float, duration: float | None) -> float:
+    """Per-frame GIF duration in milliseconds, which imageio's GIF writer expects.
+
+    `duration` is the total GIF length in seconds and overrides `fps` when set.
+    """
+    if duration is not None:
+        return 1000.0 * duration / n_frames
+    return 1000.0 / fps
+
+
+def write_gif(output_path: Path, frames: Sequence[ArrayLike], frame_ms: float, loop: int) -> None:
+    imageio.mimsave(output_path, list(frames), duration=frame_ms, loop=loop)
 
 
 def main() -> None:
@@ -89,17 +105,8 @@ def main() -> None:
         output_dir.mkdir(parents=True, exist_ok=True)
         output_path = output_dir / f"{Path(args.file).stem}.gif"
 
-        if args.duration is not None:
-            frame_duration = args.duration / len(captured_frames)
-        else:
-            frame_duration = 1.0 / args.fps
-
-        imageio.mimsave(
-            output_path,
-            captured_frames,
-            duration=frame_duration,
-            loop=args.loop,
-        )
+        frame_ms = frame_duration_ms(len(captured_frames), fps=args.fps, duration=args.duration)
+        write_gif(output_path, captured_frames, frame_ms, loop=args.loop)
         print(f"Saved GIF to {output_path}")
 
     first_frame = frame_for_keys(playback.state, selected_keys, spatial_rank)
