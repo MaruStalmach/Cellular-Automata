@@ -306,6 +306,25 @@ def test_screening_main_passes_its_options_through(monkeypatch, tmp_path):
     assert len(pd.read_csv(output)) == 2
 
 
+def test_get_real_data_rejects_a_bioreactor_without_data(monkeypatch, tmp_path):
+    # used to return an empty frame, and calc_rmse then failed with an IndexError
+    screening = _screening(monkeypatch, tmp_path)
+    monkeypatch.setattr(screening, "STUDY_DIR", REPO_ROOT / "research" / "bioreactor")
+
+    with pytest.raises(ValueError, match="no measurements for bioreactor 999"):
+        screening.get_real_data(bio_number=999)
+
+
+def test_get_real_data_returns_the_bioreactor_rows(monkeypatch, tmp_path):
+    screening = _screening(monkeypatch, tmp_path)
+    monkeypatch.setattr(screening, "STUDY_DIR", REPO_ROOT / "research" / "bioreactor")
+
+    data = screening.get_real_data(bio_number=screening.BIO_NUMBER)
+
+    assert 0 < len(data) <= 25
+    assert "time" in data.columns
+
+
 # --- screening runs: seeds, tracker memory (RES-6) ---------------------------------
 
 

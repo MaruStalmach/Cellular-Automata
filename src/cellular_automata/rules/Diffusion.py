@@ -34,13 +34,13 @@ class Diffusion(Rule):
         self.required_keys.append(target_key)
         if biofilm_key is not None:
             self.required_keys.append(biofilm_key)
-        p3 = (1 - 4 * p) / (a + 1)
-        self.p = [a * p3, p, p, p3, p, p]
+        self.p = self._direction_probabilities(a, p, "")
         if self.biofilm_key is not None:
             # calculate new a for when diffusion is in biofilm
             ap = self._calc_a_prim(a, p, biofilm_disruption)
-            p3 = (1 - 4 * p) / (ap + 1)
-            self.p_bio = [ap * p3, p, p, p3, p, p]
+            self.p_bio = self._direction_probabilities(
+                ap, p, f" in biofilm (a'={ap} from biofilm_disruption={biofilm_disruption})"
+            )
         # preallocated per-slot buffers, reused every call; values are 0..6, so uint8
         self.rolls = np.zeros(shape=geometry.size + (6,), dtype=np.uint8)
         self.layers = np.zeros(shape=geometry.size + (6,), dtype=np.uint8)
@@ -49,6 +49,26 @@ class Diffusion(Rule):
         self.lost_particles: int = 0
 
         self.RESTORE_THRESHOLD = 100
+
+    @staticmethod
+    def _direction_probabilities(a: float, p: float, where: str) -> list[float]:
+        """[p0, p1, p2, p3, p4, p5] for `a` = p0/p3 and 90-degree turns `p`.
+
+        Raises ValueError unless every entry is >= 0 and they sum to 1, which needs
+        p <= 0.25 and a >= 0 (rng.choice would otherwise fail on the first step).
+        """
+        if a == -1:
+            raise ValueError(f"Diffusion: a must not be -1{where} (p3 = (1 - 4p) / (a + 1))")
+        p3 = (1 - 4 * p) / (a + 1)
+        probabilities = [a * p3, p, p, p3, p, p]
+        # p3 * (a + 1) + 4p == 1 by construction (and NaN already fails >= 0), so the
+        # sum check is only a guard against future changes to this formula
+        if not (all(value >= 0 for value in probabilities) and np.isclose(sum(probabilities), 1)):
+            raise ValueError(
+                f"Diffusion: direction probabilities{where} {probabilities} must all be >= 0 "
+                f"and sum to 1 (needs 0 <= p <= 0.25 and a >= 0; got a={a}, p={p})"
+            )
+        return probabilities
 
     @staticmethod
     def _calc_a_prim(x, p, d):

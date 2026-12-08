@@ -49,6 +49,9 @@ def get_real_data(bio_number=BIO_NUMBER) -> pd.DataFrame:
         .sort_values(by=["Bioreactor_run", "Day_Steady_state", "Hour_Treated"])
         .index[:25]
     )
+    if len(idx) == 0:
+        known = sorted(df_meta.Bioreactor.dropna().unique().tolist())
+        raise ValueError(f"no measurements for bioreactor {bio_number!r} (known: {known})")
     df_meta_nona = df_meta.fillna(0)
     time_df = (
         df_meta_nona.loc[idx, "Day_Steady_state"] * 24 + df_meta_nona.loc[idx, "Hour_Treated"] % 24

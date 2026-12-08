@@ -45,6 +45,20 @@ def rule_rng(seed: int, index: int) -> np.random.Generator:
     return np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(1, index)))
 
 
+def check_grid_sizes(geometry: Geometry, rules: list[Rule], state: State | None) -> None:
+    """Raise ValueError if the state or a rule was built for another grid size."""
+    size = tuple(geometry.size)
+    mismatched = [
+        f"{type(rule).__name__} has grid {tuple(rule.geometry.size)}"
+        for rule in rules
+        if tuple(rule.geometry.size) != size
+    ]
+    if state is not None and tuple(state.geometry.size) != size:
+        mismatched.insert(0, f"state grid {tuple(state.geometry.size)}")
+    if mismatched:
+        raise ValueError(f"{'; '.join(mismatched)}, but the simulation grid is {size}")
+
+
 def check_required_keys(rules: list[Rule], state: State) -> None:
     """Raise ValueError naming every rule key missing from `state`.
 
@@ -87,6 +101,7 @@ class CellularAutomaton:
         seed: int | None = None,
     ):
         self.seed = resolve_seed(seed)
+        check_grid_sizes(geometry, rules, state)
         self.rules = rules
         self.geometry = geometry
         self.max_steps = max_steps
