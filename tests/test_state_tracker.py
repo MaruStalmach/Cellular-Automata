@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pytest
 
@@ -177,3 +179,215 @@ def test_files_without_recorded_steps_load_as_every_step(tmp_path, monkeypatch):
 def test_record_every_must_be_a_positive_integer(value):
     with pytest.raises(ValueError, match="record_every"):
         StateTracker(["alive"], record_every=value)
+
+
+# --- step lookups with record_every > 1 (BUG-13) -------------------------------------
+
+
+def _tracker_with_steps(steps):
+    """A tracker whose recorded `alive` frame at each step is filled with the step number."""
+    state = _two_key_state()
+    tracker = StateTracker(["alive"])
+    for step in steps:
+        state["alive"][...] = step
+        tracker.steps.append(step)
+        tracker.history["alive"].append(state["alive"].copy())
+    tracker.geometry = state.geometry
+    tracker.key_layers["alive"] = 1
+    return tracker
+
+
+def test_frame_and_state_look_up_the_simulation_step():
+    tracker = _tracker_with_steps([0, 5, 10, 12])
+
+    assert np.all(tracker.frame(10)["alive"] == 10)
+    assert np.all(tracker.frame(12)["alive"] == 12)
+    assert np.all(tracker.to_state(5)["alive"] == 5)
+    assert np.all(tracker.to_renderer_frame(0) == 0)
+
+
+def test_minus_one_is_the_last_recorded_frame():
+    tracker = _tracker_with_steps([0, 5, 10, 12])
+
+    assert np.all(tracker.frame()["alive"] == 12)
+    assert np.all(tracker.to_state(-1)["alive"] == 12)
+
+
+@pytest.mark.parametrize("step", [1, 2, 11, 13, -2])
+def test_looking_up_an_unrecorded_step_raises(step):
+    tracker = _tracker_with_steps([0, 5, 10, 12])
+
+    with pytest.raises(ValueError, match=f"step {step} was not recorded"):
+        tracker.frame(step)
+
+
+def test_playback_starts_at_a_step_and_strides_over_recorded_frames():
+    tracker = _tracker_with_steps([0, 5, 10, 12])
+    playback = TrackedStatePlayback(tracker, step_no=5, stride=2)
+
+    assert np.all(playback(step=False) == 5)
+    assert np.all(playback() == 12)
+    assert playback.step_no == 12
+    # stays on the last frame
+    assert np.all(playback() == 12)
+
+
+def test_playback_stride_one_visits_every_recorded_frame():
+    tracker = _tracker_with_steps([0, 5, 10, 12])
+    playback = TrackedStatePlayback(tracker)
+
+    seen = [playback.step_no] + [(playback(), playback.step_no)[1] for _ in range(3)]
+
+    assert seen == [0, 5, 10, 12]
+
+
+# --- save/load edge cases (BUG-17) ---------------------------------------------------
+
+
+def test_a_run_with_zero_steps_still_saves_its_start(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    tracker = StateTracker(["alive"])
+    sim = _gol_sim(tracker, max_steps=0)
+
+    assert sim.step() == -1
+
+    loaded = StateTracker.load("run")
+    assert loaded.steps == [0]
+    np.testing.assert_array_equal(loaded.history["alive"][0], sim.state["alive"])
+
+
+def test_load_needs_a_file_name():
+    with pytest.raises(TypeError):
+        StateTracker.load()
+
+
+def test_the_neighbourhood_survives_a_save_and_load(tmp_path):
+    from cellular_automata.neighbourhoods.VonNeumannNeighbourhood import VonNeumannNeighbourhood
+
+    geometry = Geometry(
+        (2, 2, 2), axes="xyz", periodicity="", neighbourhood=VonNeumannNeighbourhood()
+    )
+    state = State(geometry=geometry, random=False, cell_keys=["alive"])
+    tracker = StateTracker(["alive"])
+    tracker.record_step(state, 0)
+    tracker.save(str(tmp_path / "vn.npz"))
+
+    loaded = StateTracker.load(str(tmp_path / "vn.npz"))
+
+    assert isinstance(loaded.geometry.neighbourhood, VonNeumannNeighbourhood)
+
+
+def test_files_without_a_neighbourhood_load_as_moore(tmp_path):
+    import json
+
+    from cellular_automata.neighbourhoods.MooreNeighbourhood import MooreNeighbourhood
+
+    metadata = {"geometry_size": [2, 2, 2], "geometry_axes": "xyz", "keys": ["alive"]}
+    np.savez_compressed(
+        tmp_path / "old.npz",
+        __state_tracker_metadata__=np.array(json.dumps(metadata)),
+        alive=np.zeros((1, 2, 2, 2), dtype=np.uint8),
+    )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loaded = StateTracker.load(str(tmp_path / "old.npz"))
+
+    assert isinstance(loaded.geometry.neighbourhood, MooreNeighbourhood)
+
+
+def test_steps_after_the_end_do_not_save_again(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    tracker = StateTracker(["alive"])
+    saves = []
+    monkeypatch.setattr(tracker, "save", lambda filename: saves.append(filename))
+    sim = _gol_sim(tracker, max_steps=2)
+    while sim.step() == 0:
+        pass
+
+    for _ in range(3):
+        assert sim.step() == -1
+
+    assert saves == ["run"]
+
+
+def _save_with_neighbourhood(tmp_path, neighbourhood):
+    geometry = Geometry((2, 2, 2), axes="xyz", periodicity="", neighbourhood=neighbourhood)
+    state = State(geometry=geometry, random=False, cell_keys=["alive"])
+    tracker = StateTracker(["alive"])
+    tracker.record_step(state, 0)
+    tracker.save(str(tmp_path / "n.npz"))
+    return StateTracker.load(str(tmp_path / "n.npz"))
+
+
+def test_an_unregistered_neighbourhood_loads_as_moore_with_a_warning(tmp_path):
+    from cellular_automata.neighbourhoods.MooreNeighbourhood import MooreNeighbourhood
+    from cellular_automata.neighbourhoods.VonNeumannNeighbourhood import VonNeumannNeighbourhood
+
+    class Unregistered(VonNeumannNeighbourhood):
+        pass
+
+    with pytest.warns(UserWarning, match="neighbourhood"):
+        loaded = _save_with_neighbourhood(tmp_path, Unregistered())
+
+    assert type(loaded.geometry.neighbourhood) is MooreNeighbourhood
+
+
+def test_a_neighbourhood_registered_under_an_alias_survives_a_save_and_load(tmp_path):
+    from cellular_automata.registry import NEIGHBOURHOODS
+
+    class AliasedNeighbourhood:
+        def generate_offsets(self, ndim, radius=1):
+            return np.array([[radius] + [0] * (ndim - 1)], dtype=np.int64)
+
+    NEIGHBOURHOODS.register(AliasedNeighbourhood, "test_alias")
+    try:
+        loaded = _save_with_neighbourhood(tmp_path, AliasedNeighbourhood())
+    finally:
+        NEIGHBOURHOODS._items.pop("test_alias")
+
+    assert isinstance(loaded.geometry.neighbourhood, AliasedNeighbourhood)
+
+
+def test_an_unknown_neighbourhood_name_loads_as_moore_with_a_warning(tmp_path):
+    import json
+
+    from cellular_automata.neighbourhoods.MooreNeighbourhood import MooreNeighbourhood
+
+    metadata = {"geometry_size": [2, 2, 2], "geometry_neighbourhood": "Gone"}
+    np.savez_compressed(
+        tmp_path / "gone.npz",
+        __state_tracker_metadata__=np.array(json.dumps(metadata)),
+        alive=np.zeros((1, 2, 2, 2), dtype=np.uint8),
+    )
+
+    with pytest.warns(UserWarning, match="Gone"):
+        loaded = StateTracker.load(str(tmp_path / "gone.npz"))
+
+    assert type(loaded.geometry.neighbourhood) is MooreNeighbourhood
+
+
+@pytest.mark.parametrize("stride", [0, -1])
+def test_playback_stride_must_be_positive(stride):
+    tracker = _tracker_with_steps([0, 5])
+
+    with pytest.raises(ValueError, match="stride"):
+        TrackedStatePlayback(tracker, stride=stride)
+
+
+@pytest.mark.parametrize("step", [-1, 0])
+def test_an_empty_tracker_says_it_has_no_frames(step):
+    with pytest.raises(ValueError, match="no recorded frames"):
+        StateTracker(["alive"]).frame(step)
+
+
+def test_a_real_run_with_record_every_is_looked_up_by_step():
+    tracker = StateTracker(["alive"], record_every=5)
+    sim = _gol_sim(tracker, max_steps=12)
+    while sim.step() == 0:
+        pass
+
+    assert tracker.steps == [0, 5, 10, 12]
+    np.testing.assert_array_equal(tracker.to_state(12)["alive"], sim.state["alive"])
+    with pytest.raises(ValueError, match="step 6 was not recorded"):
+        tracker.to_state(6)

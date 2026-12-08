@@ -145,6 +145,8 @@ class CellularAutomaton:
         """increments the timestep of the simulation and applies all"""
         if self.step_no >= self.max_steps:
             logger.info("simulation ended. time=%.2fs", time() - self.start_time)
+            # a run with max_steps=0 never reaches the save below; saving twice is a no-op
+            self.save_tracker()
             return -1
         if self.step_no == 0:
             self.start_time = time()
