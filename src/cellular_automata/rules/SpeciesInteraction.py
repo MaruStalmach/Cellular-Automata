@@ -45,6 +45,12 @@ class SpeciesInteraction(Rule):
     def apply_state(self, state: State, ctx: StepContext | None = None) -> State:
 
         bacteria_types = list(self._interactions.keys())
+        for sp in bacteria_types:
+            if state[sp].shape != state.shape:
+                raise ValueError(
+                    f"SpeciesInteraction: species key '{sp}' has {state[sp].shape[-1]} layers; "
+                    "only single-layer species keys are supported"
+                )
 
         presence = {}
         occupied = np.zeros(state.shape, dtype=bool)

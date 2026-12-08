@@ -7,7 +7,14 @@ from cellular_automata.State import State
 
 @register_rule
 class GutDrift(Rule):
-    """periodically moves floating bacteria down the z-axis and flushes some of the biofilm down the z-axis"""
+    """periodically moves floating bacteria down the z-axis and flushes some of the biofilm down the z-axis
+
+    Species and target keys may have several layers. A cell floats when any layer of
+    the target key is set, and is attached when any layer of a species key is set and
+    it doesn't float; a floating cell moves with all of its layers. The target key is
+    written back as 0/1: a single-layer target holds 1 in each floating cell, and a
+    layered target holds 1 in each layer that was set before the move.
+    """
 
     def __init__(
         self,
@@ -52,13 +59,14 @@ class GutDrift(Rule):
         if self.drift_speed == 0:
             return state
 
-        # floating bacteria per key
-        floating_mask = state[self.target_key].astype(bool)
+        # cells with floating bacteria (in any layer of the target key)
+        target_grid = state[self.target_key]
+        floating_mask = self._cell_mask(target_grid.astype(bool))
 
-        # attached bacteria per key
+        # cells with attached bacteria (in any layer of any species key)
         attached_mask = np.zeros(self.geometry.size, dtype=bool)
         for sp in self.species_keys:
-            attached_mask |= state[sp].astype(bool) & ~floating_mask
+            attached_mask |= self._cell_mask(state[sp].astype(bool)) & ~floating_mask
 
         shifted_floating_mask = self._shift_z(floating_mask.astype(np.uint8)).astype(bool)
         surviving_floating_mask = shifted_floating_mask & ~attached_mask
@@ -83,6 +91,13 @@ class GutDrift(Rule):
 
             state[species_key] = np.maximum(attached_species, surviving_shifted_species)
 
-        state[self.target_key] = surviving_floating_mask.astype(state[self.target_key].dtype)
+        if target_grid.ndim == floating_mask.ndim + 1:
+            # a layered target key moves like a species key, keeping which layers are set;
+            # it is 0 outside floating cells, so the whole grid can be shifted
+            shifted_target = self._shift_z(target_grid.astype(bool))
+            surviving_target = surviving_floating_mask[..., None] & shifted_target
+            state[self.target_key] = surviving_target.astype(target_grid.dtype)
+        else:
+            state[self.target_key] = surviving_floating_mask.astype(target_grid.dtype)
 
         return state
