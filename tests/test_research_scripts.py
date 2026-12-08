@@ -19,7 +19,7 @@ def _screening(monkeypatch, tmp_path: Path):
     sys.modules.pop("screening", None)
     screening = importlib.import_module("screening")
     configs = tmp_path / "configs"
-    configs.mkdir()
+    configs.mkdir(exist_ok=True)
     shutil.copy(REPO_ROOT / "research/bioreactor/configs/screen.json", configs)
     monkeypatch.setattr(screening, "STUDY_DIR", tmp_path)
     return screening
@@ -61,7 +61,7 @@ def test_bayesian_optimization_seeds_every_trial_through_the_config(monkeypatch,
 
     for run_no in (1, 2):
         try:
-            bo.run_trial(run_no, values=None, base_interactions={}, real_data=None)
+            bo.run_trial(run_no, values=None, base_interactions={}, real_data=None, method="ei")
         except _StopTrial:
             pass
 
@@ -224,7 +224,7 @@ def test_bo_trial_scores_the_mean_over_its_seeds(monkeypatch, tmp_path):
     used_seeds = []
     rmse_by_seed = {7: 0.2, 8: 0.4, 9: 0.6}
 
-    def save_config(interactions, run_no, config_name, seed):
+    def save_config(interactions, run_no, config_name, seed, run_dir=""):
         used_seeds.append(seed)
         return bo.CONFIGS_DIR / f"{config_name}_{run_no}.json"
 
@@ -240,7 +240,13 @@ def test_bo_trial_scores_the_mean_over_its_seeds(monkeypatch, tmp_path):
     results = tmp_path / "bo.csv"
 
     score = bo.run_trial(
-        3, np.zeros(len(bo.SELECTED_PAIRS)), {}, None, seeds=(7, 8, 9), results_path=results
+        3,
+        np.zeros(len(bo.SELECTED_PAIRS)),
+        {},
+        None,
+        seeds=(7, 8, 9),
+        results_path=results,
+        method="ei",
     )
 
     assert used_seeds == [7, 8, 9]
@@ -287,3 +293,340 @@ def test_screening_main_passes_its_options_through(monkeypatch, tmp_path):
     assert (data, base) == ("bio3", {"from": "bo"})
     assert (kwargs["config_name"], kwargs["active_pairs"], kwargs["value_scale"]) == ("bo", 5, 0.3)
     assert len(pd.read_csv(output)) == 2
+
+
+# --- the BO surrogate, initial points, configs and resume (RES-5) ----------------------
+
+
+def _toy_observations(count=15, dims=10, seed=0):
+    """Sobol points in the unit cube, scored like RMSEs (0.20-0.25) by a bowl.
+
+    The bowl's minimum is the centre of the cube, so every corner is far from it.
+    """
+    from scipy.stats import qmc
+
+    points = qmc.Sobol(d=dims, scramble=True, seed=seed).random(count)
+    distance = np.sum((points - 0.5) ** 2, axis=1)
+    scores = 0.20 + 0.05 * (distance - distance.min()) / (distance.max() - distance.min())
+    return points, scores
+
+
+def _corners(dims=10):
+    return np.array(np.meshgrid(*[[0.0, 1.0]] * dims)).reshape(dims, -1).T
+
+
+# design 8 is one where a length scale of 0.05 would turn the GP into white noise
+@pytest.mark.parametrize("design", [0, 1, 2, 8])
+def test_expected_improvement_is_highest_near_the_best_point(monkeypatch, tmp_path, design):
+    bo = _bo(monkeypatch, tmp_path)
+    points, scores = _toy_observations(seed=design)
+    best = points[np.argmin(scores)]
+    steps = np.random.default_rng(1).normal(size=(200, points.shape[1]))
+    near = np.clip(best + 0.2 * steps / np.linalg.norm(steps, axis=1)[:, None], 0, 1)
+
+    near_ei = bo.expected_improvement(near, points, scores)
+    corner_ei = bo.expected_improvement(_corners(), points, scores)
+
+    assert near_ei.max() > 1.5 * corner_ei.max()
+
+
+def _fixed_gp(monkeypatch, bo, length_scale, noise):
+    monkeypatch.setattr(bo, "LENGTH_SCALES", np.array([length_scale]))
+    monkeypatch.setattr(bo, "NOISE_VARIANCES", np.array([noise]))
+
+
+def test_expected_improvement_far_from_the_data_is_the_prior_value(monkeypatch, tmp_path):
+    bo = _bo(monkeypatch, tmp_path)
+    _fixed_gp(monkeypatch, bo, length_scale=0.1, noise=1e-6)
+    # far away the posterior is the prior: mean 0.25 and sd 0.05 (the scores' mean and
+    # sd), so z = (0.2 - 0.25) / 0.05 = -1 and EI = 0.05 * (phi(1) - (1 - Phi(1)))
+    expected = 0.05 * (0.24197072451914337 - 0.15865525393145707)
+
+    ei = bo.expected_improvement(
+        np.array([[100.0]]), np.array([[0.0], [1.0]]), np.array([0.2, 0.3])
+    )
+
+    assert ei[0] == pytest.approx(expected, rel=1e-9)
+
+
+def test_expected_improvement_between_two_points_matches_monte_carlo(monkeypatch, tmp_path):
+    bo = _bo(monkeypatch, tmp_path)
+    _fixed_gp(monkeypatch, bo, length_scale=0.5, noise=0.01)
+    observations, scores = np.array([[0.0], [1.0]]), np.array([0.2, 0.3])
+    candidate = np.array([[-0.4]])
+    # the posterior written out with an explicit inverse, on standardised scores
+    standardised = (scores - 0.25) / 0.05
+    inverse = np.linalg.inv(np.exp(-0.5 * np.array([[0, 1], [1, 0]]) / 0.25) + 0.01 * np.eye(2))
+    cross = np.exp(-0.5 * (candidate[0, 0] - observations[:, 0]) ** 2 / 0.25)
+    mean = 0.25 + 0.05 * cross @ inverse @ standardised
+    sd = 0.05 * np.sqrt(1 - cross @ inverse @ cross)
+    draws = np.random.default_rng(5).normal(mean, sd, size=2_000_000)
+
+    ei = bo.expected_improvement(candidate, observations, scores)
+
+    assert ei[0] == pytest.approx(np.mean(np.maximum(0.2 - draws, 0)), rel=1e-2)
+
+
+def test_expected_improvement_is_zero_at_an_observed_point(monkeypatch, tmp_path):
+    bo = _bo(monkeypatch, tmp_path)
+    _fixed_gp(monkeypatch, bo, length_scale=0.5, noise=1e-8)
+    observations, scores = np.array([[0.0], [1.0]]), np.array([0.2, 0.3])
+
+    ei = bo.expected_improvement(observations, observations, scores)
+
+    assert ei == pytest.approx([0.0, 0.0], abs=1e-5)  # vs 0.004 far from the data
+
+
+def test_expected_improvement_does_not_depend_on_the_score_units(monkeypatch, tmp_path):
+    bo = _bo(monkeypatch, tmp_path)
+    points, scores = _toy_observations()
+    candidates = np.random.default_rng(2).random((500, points.shape[1]))
+
+    ei = bo.expected_improvement(candidates, points, scores)
+    scaled = bo.expected_improvement(candidates, points, 1000 * scores - 50)
+
+    np.testing.assert_allclose(scaled, 1000 * ei, rtol=1e-6, atol=1e-9)
+
+
+def test_gp_fits_the_noise_in_the_scores(monkeypatch, tmp_path):
+    bo = _bo(monkeypatch, tmp_path)
+    points, smooth = _toy_observations(count=64, dims=2)
+    smooth = (smooth - smooth.mean()) / smooth.std()
+    # noise sd 0.3 on a unit-variance function: about 0.08 of the standardised variance
+    noisy = smooth + np.random.default_rng(3).normal(scale=0.3, size=len(points))
+
+    assert bo.fit_gp(points, smooth).noise < 1e-3
+    assert 0.02 < bo.fit_gp(points, noisy).noise < 0.3
+
+
+def test_gp_fits_a_shorter_length_scale_to_a_wigglier_function(monkeypatch, tmp_path):
+    bo = _bo(monkeypatch, tmp_path)
+    points, _ = _toy_observations(count=64, dims=2)
+
+    def wave(frequency):
+        return np.sin(frequency * np.pi * points[:, 0]) * np.cos(frequency * np.pi * points[:, 1])
+
+    assert bo.fit_gp(points, wave(1)).length_scale > 1.5 * bo.fit_gp(points, wave(2)).length_scale
+
+
+def test_propose_does_not_depend_on_the_size_of_the_search_box(monkeypatch, tmp_path):
+    bo = _bo(monkeypatch, tmp_path)
+    points, scores = _toy_observations()
+    proposals = []
+    for lower, upper in ((np.full(10, -0.2), np.full(10, 0.3)), (np.zeros(10), np.full(10, 0.01))):
+        proposed = bo.propose(
+            lower + points * (upper - lower), scores, lower, upper, np.random.default_rng(4)
+        )
+        assert np.all((lower <= proposed) & (proposed <= upper))
+        proposals.append((proposed - lower) / (upper - lower))
+
+    np.testing.assert_allclose(proposals[0], proposals[1])
+
+
+class _Interrupted(Exception):
+    pass
+
+
+def _fake_bo_main(monkeypatch, tmp_path, fail_after=None):
+    """bo.main without simulations: each trial records its point and scores it by a bowl.
+
+    The base config is a copy of configs/bo.json in tmp_path, so tests can edit it.
+    """
+    bo = _bo(monkeypatch, tmp_path)
+    configs = tmp_path / "configs"
+    shutil.copy(REPO_ROOT / "research/bioreactor/configs/bo.json", configs)
+    monkeypatch.setattr(bo, "CONFIGS_DIR", configs)
+    common = sys.modules["bioreactor_common"]
+    monkeypatch.setattr(
+        bo, "load_interactions", lambda name: common.load_interactions(name, configs_dir=configs)
+    )
+    monkeypatch.setattr(bo, "get_real_data", lambda bio_number: None)
+    points = []
+
+    def trial(run_no, values, base, real_data, seeds, config_name, results_path, method):
+        if fail_after is not None and len(points) >= fail_after:
+            raise _Interrupted
+        points.append(np.asarray(values, dtype=float))
+        score = 0.2 + float(np.sum((np.asarray(values) - 0.1) ** 2))
+        bo.save_result(run_no, values, score, "x.json", path=results_path, method=method)
+        return score
+
+    monkeypatch.setattr(bo, "run_trial", trial)
+    return bo, points
+
+
+def _sobol_points(bo, seed, count):
+    from scipy.stats import qmc
+
+    baseline = bo.vector_from_interactions(bo.load_interactions("bo"))
+    lower = np.maximum(bo.VALUE_BOUNDS[0], baseline - bo.VALUE_RADIUS)
+    upper = np.minimum(bo.VALUE_BOUNDS[1], baseline + bo.VALUE_RADIUS)
+    sobol = qmc.Sobol(d=len(bo.SELECTED_PAIRS), scramble=True, seed=seed).random(count)
+    return baseline, qmc.scale(sobol, lower, upper)
+
+
+def test_initial_points_are_one_sobol_sequence_also_after_resuming(monkeypatch, tmp_path):
+    results = tmp_path / "bo.csv"
+    options = ["--results", str(results), "--initial-runs", "4", "--bo-runs", "0", "--seed", "5"]
+    bo, first = _fake_bo_main(monkeypatch, tmp_path, fail_after=3)
+    with pytest.raises(_Interrupted):
+        bo.main(options)
+    bo, rest = _fake_bo_main(monkeypatch, tmp_path)
+    bo.main(options)
+
+    baseline, sobol = _sobol_points(bo, seed=5, count=4)
+    np.testing.assert_allclose(np.array(first + rest), np.array([baseline, *sobol]))
+    assert list(pd.read_csv(results)["method"]) == ["baseline"] + ["sobol"] * 4
+
+
+def test_more_initial_runs_on_resume_continue_the_sobol_sequence(monkeypatch, tmp_path):
+    results = tmp_path / "bo.csv"
+    options = ["--results", str(results), "--bo-runs", "2", "--seed", "5"]
+    bo, first = _fake_bo_main(monkeypatch, tmp_path)
+    bo.main([*options, "--initial-runs", "2"])
+    bo, rest = _fake_bo_main(monkeypatch, tmp_path)
+
+    bo.main([*options, "--initial-runs", "4"])
+
+    _, sobol = _sobol_points(bo, seed=5, count=4)
+    np.testing.assert_allclose(np.array(first[1:3]), sobol[:2])
+    np.testing.assert_allclose(np.array(rest), sobol[2:])
+    methods = list(pd.read_csv(results)["method"])
+    assert methods == ["baseline", "sobol", "sobol", "ei", "ei", "sobol", "sobol"]
+
+
+def test_a_resumed_run_proposes_the_points_of_an_uninterrupted_one(monkeypatch, tmp_path):
+    options = ["--initial-runs", "2", "--bo-runs", "3"]
+    whole_dir, split_dir = tmp_path / "whole", tmp_path / "split"
+    whole_dir.mkdir()
+    split_dir.mkdir()
+    bo, whole = _fake_bo_main(monkeypatch, whole_dir)
+    bo.main([*options, "--results", str(whole_dir / "bo.csv")])
+    bo, first = _fake_bo_main(monkeypatch, split_dir, fail_after=4)
+    with pytest.raises(_Interrupted):
+        bo.main([*options, "--results", str(split_dir / "bo.csv")])
+    bo, rest = _fake_bo_main(monkeypatch, split_dir)
+    bo.main([*options, "--results", str(split_dir / "bo.csv")])
+
+    np.testing.assert_allclose(np.array(first + rest), np.array(whole))
+
+
+@pytest.mark.parametrize(
+    ("changed", "key"),
+    [
+        (["--seeds", "2"], "seeds"),
+        (["--bio-number", "3"], "bio_number"),
+        (["--radius", "0.25"], "radius"),
+        (["--seed", "1"], "seed"),
+        (["--config", "bo_copy"], "config"),
+        ("selected_pairs", "selected_pairs"),
+        ("value_bounds", "value_bounds"),
+    ],
+)
+def test_resume_refuses_other_settings(monkeypatch, tmp_path, changed, key):
+    results = tmp_path / "bo.csv"
+    options = ["--results", str(results), "--initial-runs", "1", "--bo-runs", "0"]
+    bo, _ = _fake_bo_main(monkeypatch, tmp_path)
+    bo.main(options)
+    bo, points = _fake_bo_main(monkeypatch, tmp_path)
+    shutil.copy(tmp_path / "configs" / "bo.json", tmp_path / "configs" / "bo_copy.json")
+    if changed == "selected_pairs":
+        monkeypatch.setattr(bo, "SELECTED_PAIRS", bo.SELECTED_PAIRS[::-1])
+        changed = []
+    elif changed == "value_bounds":
+        monkeypatch.setattr(bo, "VALUE_BOUNDS", (-2.0, 2.0))
+        changed = []
+
+    with pytest.raises(SystemExit, match=rf"\n  {key}: "):
+        bo.main([*options, *changed])
+    assert points == []
+
+
+def test_resume_refuses_a_changed_base_config(monkeypatch, tmp_path):
+    results = tmp_path / "bo.csv"
+    options = ["--results", str(results), "--initial-runs", "1", "--bo-runs", "0"]
+    bo, _ = _fake_bo_main(monkeypatch, tmp_path)
+    bo.main(options)
+    bo, points = _fake_bo_main(monkeypatch, tmp_path)
+    config_path = tmp_path / "configs" / "bo.json"
+    config = json.loads(config_path.read_text())
+    config["sim"]["seed"] = config["sim"].get("seed", 0) + 1
+    config_path.write_text(json.dumps(config))
+
+    with pytest.raises(SystemExit, match="config_sha256"):
+        bo.main(options)
+    assert points == []
+
+
+def test_resume_accepts_a_reformatted_base_config(monkeypatch, tmp_path):
+    results = tmp_path / "bo.csv"
+    options = ["--results", str(results), "--initial-runs", "1", "--bo-runs", "0"]
+    bo, _ = _fake_bo_main(monkeypatch, tmp_path)
+    bo.main(options)
+    bo, points = _fake_bo_main(monkeypatch, tmp_path)
+    config_path = tmp_path / "configs" / "bo.json"
+    config_path.write_text(json.dumps(json.loads(config_path.read_text()), indent=7) + "\n\n")
+
+    bo.main([*options[:-1], "1"])
+
+    assert len(points) == 1
+
+
+def test_resume_continues_with_the_same_settings_and_more_runs(monkeypatch, tmp_path):
+    results = tmp_path / "bo.csv"
+    options = ["--results", str(results), "--initial-runs", "1", "--bo-runs", "0"]
+    bo, _ = _fake_bo_main(monkeypatch, tmp_path)
+    bo.main(options)
+    bo, points = _fake_bo_main(monkeypatch, tmp_path)
+
+    bo.main([*options[:-1], "1"])
+
+    assert len(points) == 1
+    assert len(pd.read_csv(results)) == 3
+
+
+def test_resume_refuses_results_without_settings(monkeypatch, tmp_path):
+    results = tmp_path / "bo.csv"
+    bo, points = _fake_bo_main(monkeypatch, tmp_path)
+    bo.save_result(
+        0, np.zeros(len(bo.SELECTED_PAIRS)), 0.2, "x.json", path=results, method="baseline"
+    )
+
+    with pytest.raises(SystemExit, match="no run settings"):
+        bo.main(["--results", str(results)])
+    assert points == []
+
+
+def test_bo_trial_writes_one_config_per_seed_and_results_file(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    bo = _bo(monkeypatch, tmp_path)
+    monkeypatch.setattr(bo, "CONFIGS_DIR", tmp_path / "configs")
+    monkeypatch.setattr(bo, "interactions_from_vector", lambda base, values: {})
+    monkeypatch.setattr(
+        bo,
+        "parse_json",
+        lambda path: (SimpleNamespace(max_dt=1800, tracker=SimpleNamespace(steps=None)), None),
+    )
+    monkeypatch.setattr(bo, "get_relative_sim_data", lambda sim: None)
+    monkeypatch.setattr(bo, "calc_rmse", lambda *args: 0.2)
+
+    for name in ("bo_a", "bo_b"):
+        bo.run_trial(
+            3,
+            np.zeros(len(bo.SELECTED_PAIRS)),
+            {},
+            None,
+            (7, 8),
+            config_name="screen",
+            results_path=tmp_path / f"{name}.csv",
+            method="ei",
+        )
+
+    runs = tmp_path / "configs" / "screening_runs"
+    for name in ("bo_a", "bo_b"):
+        configs = sorted((runs / name).glob("screen_3_*.json"))
+        assert [json.loads(p.read_text())["sim"]["seed"] for p in configs] == [7, 8]
+        row = pd.read_csv(tmp_path / f"{name}.csv").iloc[0]
+        assert row["config_path"] == f"screening_runs/{name}/screen_3_seed7.json"
+        assert row["method"] == "ei"
