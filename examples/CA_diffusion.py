@@ -3,6 +3,7 @@
 import numpy as np
 
 from cellular_automata.Geometry import Geometry
+from cellular_automata.Rule import Rule
 from cellular_automata.rules import Diffusion
 from cellular_automata.Sim import CellularAutomaton
 from cellular_automata.State import State
@@ -13,7 +14,7 @@ STEPS_PER_FRAME = 100
 
 def build_sim(size: tuple[int, int, int], max_steps: int = 1000) -> CellularAutomaton:
     geometry = Geometry(size, "xyz", "")
-    rules = [Diffusion(geometry, time_step=1, a=6, p=0.08, target_key="substrate")]
+    rules: list[Rule] = [Diffusion(geometry, time_step=1, a=6, p=0.08, target_key="substrate")]
     state = State(geometry, cell_keys=["substrate"], key_layers=[SUBSTRATE_LAYERS], random=False)
     state["substrate"][0:3, 0:3, 0:3, 0] = 1
     return CellularAutomaton(geometry=geometry, rules=rules, state=state, max_steps=max_steps)

@@ -48,12 +48,28 @@ pythonpath = ["src"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src/cellular_automata"]
+files = [
+    "src/cellular_automata",
+    "tests",
+    "examples",
+    "research/bioreactor/scripts",
+    "tools",
+]
+# scripts live in plain folders, not packages: name modules by their path from
+# these bases, so e.g. the research scripts' sibling imports (bioreactor_common) resolve
+mypy_path = ["src", "research/bioreactor/scripts"]
+explicit_package_bases = true
 warn_unused_ignores = true
 
 # no type information published for these
 [[tool.mypy.overrides]]
 module = ["glfw", "glfw.*", "OpenGL", "OpenGL.*", "scipy", "scipy.*", "glm"]
+ignore_missing_imports = true
+
+# stubs ship separately (pandas-stubs, types-psutil) and aren't dependencies; used only
+# by the research scripts, their tests and the profiling tools
+[[tool.mypy.overrides]]
+module = ["pandas", "pandas.*", "psutil"]
 ignore_missing_imports = true
 
 [tool.ruff]

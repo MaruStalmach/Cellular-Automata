@@ -80,7 +80,7 @@ def main() -> None:
     first_step = tracker.steps[min(1, len(tracker.steps) - 1)]
     playback = TrackedStatePlayback(tracker, step_no=first_step, stride=stride)
     spatial_rank = len(playback.state.geometry.size)
-    captured_frames: list[np.ndarray] = []
+    captured_frames: list[ArrayLike] = []
     should_capture_frame = False
 
     def update_callback(step: bool = True):
