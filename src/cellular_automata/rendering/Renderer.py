@@ -92,6 +92,8 @@ from OpenGL.GL import (
 )
 
 from cellular_automata.rendering.Camera import Camera
+from cellular_automata.rendering.cross_section import cross_section_view
+from cellular_automata.rendering.geometry_data import CUBE_VERTICES, QUAD_VERTICES
 from cellular_automata.rendering.Shader import ShaderError, build_shader
 
 
@@ -219,179 +221,22 @@ class CARenderer:
         glEnable(GL_CULL_FACE)
         glCullFace(GL_BACK)
 
-        # cube vertices
-        vertices = np.array(
-            [
-                # bottom
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                # front
-                -0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                # top
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                # back
-                -0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                # left
-                -0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                -0.5,
-                # right
-                0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                0.5,
-                -0.5,
-                -0.5,
-                0.5,
-                0.5,
-                -0.5,
-            ],
-            dtype=np.float32,
-        )
-
         vbo = glGenBuffers(1)
         self.vao = glGenVertexArrays(1)
         glBindVertexArray(self.vao)
         glBindBuffer(GL_ARRAY_BUFFER, vbo)
 
-        glBufferData(GL_ARRAY_BUFFER, vertices.nbytes, vertices, GL_STATIC_DRAW)
+        glBufferData(GL_ARRAY_BUFFER, CUBE_VERTICES.nbytes, CUBE_VERTICES, GL_STATIC_DRAW)
 
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 12, ctypes.c_void_p(0))
         glEnableVertexAttribArray(0)
         glBindVertexArray(0)
 
-        quadVertices = np.array(
-            [
-                -1.0,
-                -1.0,
-                0.0,
-                0.0,
-                0.0,
-                1.0,
-                -1.0,
-                0.0,
-                1.0,
-                0.0,
-                1.0,
-                1.0,
-                0.0,
-                1.0,
-                1.0,
-                1.0,
-                1.0,
-                0.0,
-                1.0,
-                1.0,
-                -1.0,
-                1.0,
-                0.0,
-                0.0,
-                1.0,
-                -1.0,
-                -1.0,
-                0.0,
-                0.0,
-                0.0,
-            ],
-            dtype=np.float32,
-        )
-
         quadVbo = glGenBuffers(1)
         self.quadVao = glGenVertexArrays(1)
         glBindVertexArray(self.quadVao)
         glBindBuffer(GL_ARRAY_BUFFER, quadVbo)
-        glBufferData(GL_ARRAY_BUFFER, quadVertices.nbytes, quadVertices, GL_STATIC_DRAW)
+        glBufferData(GL_ARRAY_BUFFER, QUAD_VERTICES.nbytes, QUAD_VERTICES, GL_STATIC_DRAW)
         glEnableVertexAttribArray(0)
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, ctypes.c_void_p(0))
         glEnableVertexAttribArray(1)
@@ -399,7 +244,61 @@ class CARenderer:
         glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, ctypes.c_void_p(12))
         glBindVertexArray(0)
 
-        # setup FBOs
+        self._setup_framebuffers()
+
+        m = glm.identity(glm.mat4)
+        self.v = self.camera.get_view_matrix()
+        p = glm.perspective(
+            glm.radians(60.0),
+            self.width / self.height,
+            1.0,
+            max(init_state.shape) * 7.0,
+        )
+
+        # send uniforms
+        self.transShader.use_program()
+        # ssbo
+        self.ssbo = glGenBuffers(1)
+        self._ssbo_bytes = 0
+        # uploads the state and sets grid_size, Ualpha and num_cells (whole grid: no cut yet)
+        self._show()
+
+        window_width = glGetUniformLocation(self.transShader.program, "window_width")
+        glUniform1f(window_width, self.width)
+
+        window_height = glGetUniformLocation(self.transShader.program, "window_height")
+        glUniform1f(window_height, self.height)
+
+        m_loc = glGetUniformLocation(self.transShader.program, "model")
+        glUniformMatrix4fv(m_loc, 1, GL_FALSE, glm.value_ptr(m))
+
+        v_loc = glGetUniformLocation(self.transShader.program, "view")
+        glUniformMatrix4fv(v_loc, 1, GL_FALSE, glm.value_ptr(self.v))
+
+        p_loc = glGetUniformLocation(self.transShader.program, "projection")
+        glUniformMatrix4fv(p_loc, 1, GL_FALSE, glm.value_ptr(p))
+
+        n_keys = glGetUniformLocation(self.transShader.program, "n_keys")
+        glUniform1i(n_keys, keys_to_render)
+
+        # send pvm to soild  shader
+        self.solidShader.use_program()
+
+        # make smaller cube
+        m = glm.scale(glm.vec3(0.3, 0.3, 0.3)) * m  # type: ignore[attr-defined]  # missing from PyGLM's stubs
+
+        m_loc = glGetUniformLocation(self.solidShader.program, "model")
+        glUniformMatrix4fv(m_loc, 1, GL_FALSE, glm.value_ptr(m))
+
+        v_loc = glGetUniformLocation(self.solidShader.program, "view")
+        glUniformMatrix4fv(v_loc, 1, GL_FALSE, glm.value_ptr(self.v))
+
+        p_loc = glGetUniformLocation(self.solidShader.program, "projection")
+        glUniformMatrix4fv(p_loc, 1, GL_FALSE, glm.value_ptr(p))
+
+    def _setup_framebuffers(self) -> None:
+        """Create the opaque FBO (colour + depth) and the weighted-blended transparency FBO
+        (accumulation + revealage, sharing the opaque depth texture)."""
         self.opqFBO = glGenFramebuffers(1)
         self.transFBO = glGenFramebuffers(1)
 
@@ -482,66 +381,6 @@ class CARenderer:
         self._check_framebuffer("transparent")
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
 
-        m = glm.identity(glm.mat4)
-        self.v = self.camera.get_view_matrix()
-        p = glm.perspective(
-            glm.radians(60.0),
-            self.width / self.height,
-            1.0,
-            max(init_state.shape) * 7.0,
-        )
-
-        # send uniforms
-        self.transShader.use_program()
-        # ssbo
-        self.ssbo = glGenBuffers(1)
-        self._ssbo_bytes = 0
-        self._upload(self.ca_state)
-
-        window_width = glGetUniformLocation(self.transShader.program, "window_width")
-        glUniform1f(window_width, self.width)
-
-        window_height = glGetUniformLocation(self.transShader.program, "window_height")
-        glUniform1f(window_height, self.height)
-
-        m_loc = glGetUniformLocation(self.transShader.program, "model")
-        glUniformMatrix4fv(m_loc, 1, GL_FALSE, glm.value_ptr(m))
-
-        v_loc = glGetUniformLocation(self.transShader.program, "view")
-        glUniformMatrix4fv(v_loc, 1, GL_FALSE, glm.value_ptr(self.v))
-
-        p_loc = glGetUniformLocation(self.transShader.program, "projection")
-        glUniformMatrix4fv(p_loc, 1, GL_FALSE, glm.value_ptr(p))
-
-        grid_size = glGetUniformLocation(self.transShader.program, "grid_size")
-        glUniform3f(
-            grid_size,
-            self.ca_state.shape[-3],
-            self.ca_state.shape[-2],
-            self.ca_state.shape[-1],
-        )
-
-        n_keys = glGetUniformLocation(self.transShader.program, "n_keys")
-        glUniform1i(n_keys, keys_to_render)
-
-        alpha = glGetUniformLocation(self.transShader.program, "Ualpha")
-        glUniform1f(alpha, self.alpha)
-
-        # send pvm to soild  shader
-        self.solidShader.use_program()
-
-        # make smaller cube
-        m = glm.scale(glm.vec3(0.3, 0.3, 0.3)) * m  # type: ignore[attr-defined]  # missing from PyGLM's stubs
-
-        m_loc = glGetUniformLocation(self.solidShader.program, "model")
-        glUniformMatrix4fv(m_loc, 1, GL_FALSE, glm.value_ptr(m))
-
-        v_loc = glGetUniformLocation(self.solidShader.program, "view")
-        glUniformMatrix4fv(v_loc, 1, GL_FALSE, glm.value_ptr(self.v))
-
-        p_loc = glGetUniformLocation(self.solidShader.program, "projection")
-        glUniformMatrix4fv(p_loc, 1, GL_FALSE, glm.value_ptr(p))
-
     @staticmethod
     def _check_framebuffer(name: str) -> None:
         """Raise RuntimeError (after terminating GLFW) if the bound framebuffer is incomplete."""
@@ -589,17 +428,14 @@ class CARenderer:
         """Upload what is visible (the whole grid, or one cross-section layer) and set
         the shader's grid size, alpha and instance count to match."""
         self.transShader.use_program()
-        grid_shape = self._grid_shape()
         if self.cross_section:
-            self.layer = int(np.clip(self.layer, 0, grid_shape[self.cs_axis] - 1))
-            # keys are stacked on a leading axis when there are several
-            sel: list[slice | int] = [slice(None)] * self.ca_state.ndim
-            sel[self.ca_state.ndim - 3 + self.cs_axis] = self.layer
-            visible = self.ca_state[tuple(sel)]
-            grid_shape[self.cs_axis] = 1
+            visible, grid_shape, self.layer = cross_section_view(
+                self.ca_state, self.cs_axis, self.layer
+            )
             alpha = self.c_aplha
         else:
             visible = self.ca_state
+            grid_shape = self._grid_shape()
             alpha = self.alpha
 
         glUniform3f(glGetUniformLocation(self.transShader.program, "grid_size"), *grid_shape)
@@ -698,6 +534,41 @@ class CARenderer:
 
         glfw.swap_buffers(self.window)
 
+    def _handle_keys(self) -> None:
+        """Act on the keys pressed since the last frame. Stepping (P) needs an
+        update_callback and does nothing without one; the other keys always work."""
+        new_state = None
+        if self.p_press:
+            self.p_press = False
+            if self.update_callback:
+                new_state = self.update_callback()
+        if self.c_press:
+            self.c_press = False
+            self._toggle_cross_section()
+        if self.j_press:
+            self.j_press = False
+            if self.cross_section:
+                self.layer -= 1
+                self._update_cs()
+        if self.l_press:
+            self.l_press = False
+            if self.cross_section:
+                self.layer += 1
+                self._update_cs()
+        if self.x_press:
+            self.x_press = False
+            if self.cross_section:
+                self.cs_axis = (self.cs_axis + 1) % 3
+                self._update_cs()
+
+        if self.g_press:
+            self.g_press = False
+            if self.gif_callback:
+                self.gif_callback()
+
+        if new_state is not None:
+            self.set_ca_state(new_state)
+
     def run(self):
         """
         Main loop. update_callback will be called each frame to update CA state.
@@ -706,39 +577,7 @@ class CARenderer:
             update_callback: Optional function that should return new CA state
         """
         while self.running and not glfw.window_should_close(self.window):
-            # Update CA state if callback provided
-            if self.update_callback:
-                new_state = None
-                if self.p_press:
-                    new_state = self.update_callback()
-                    self.p_press = False
-                if self.c_press:
-                    self.c_press = False
-                    self._toggle_cross_section()
-                if self.j_press:
-                    self.j_press = False
-                    if self.cross_section:
-                        self.layer -= 1
-                        self._update_cs()
-                if self.l_press:
-                    self.l_press = False
-                    if self.cross_section:
-                        self.layer += 1
-                        self._update_cs()
-                if self.x_press:
-                    self.x_press = False
-                    if self.cross_section:
-                        self.cs_axis = (self.cs_axis + 1) % 3
-                        self._update_cs()
-
-                if self.g_press:
-                    self.g_press = False
-                    if self.gif_callback:
-                        self.gif_callback()
-
-                if new_state is not None:
-                    self.set_ca_state(new_state)
-
+            self._handle_keys()
             self.render()
             glfw.poll_events()
 

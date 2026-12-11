@@ -366,6 +366,112 @@ def test_cross_section_layer_is_clamped_to_the_cut_axis(built_renderer):
     assert renderer.layer == 3
 
 
+@pytest.fixture
+def uniforms(built_renderer, monkeypatch):
+    """Records the last value set for each (program, uniform name) pair from now on."""
+    _, _, module = built_renderer
+    values = {}
+    monkeypatch.setattr(module, "glGetUniformLocation", lambda program, name: (program, name))
+    for setter in ("glUniform1f", "glUniform1i", "glUniform3f"):
+        monkeypatch.setattr(
+            module, setter, lambda location, *value: values.__setitem__(location, value)
+        )
+    return values
+
+
+def _build(module, state, **kwargs):
+    return module.CARenderer(state, 64, 64, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "shape, keys, grid", [((4, 5, 6), 1, (4, 5, 6)), ((2, 4, 5, 6), 2, (4, 5, 6))]
+)
+def test_construction_sets_the_whole_grid_uniforms(built_renderer, uniforms, shape, keys, grid):
+    import numpy as np
+
+    _, uploads, module = built_renderer
+    del uploads[:]
+
+    renderer = _build(module, np.ones(shape), keys_to_render=keys)
+
+    trans = renderer.transShader.program
+    assert uniforms[(trans, "grid_size")] == grid
+    assert uniforms[(trans, "Ualpha")] == (0.2,)
+    assert uniforms[(trans, "n_keys")] == (keys,)
+    assert uniforms[(trans, "window_width")] == (64,)
+    assert uniforms[(trans, "window_height")] == (64,)
+    assert [(kind, data.shape) for kind, data in uploads] == [("alloc", shape)]
+    assert renderer.num_cells == 120
+
+
+# --- keys work without an update_callback (HYG-7) -------------------------------------
+
+
+def _press_and_run_one_frame(renderer, module, monkeypatch, *keys):
+    """Press `keys`, then run one iteration of the main loop (render stubbed out)."""
+    from unittest import mock
+
+    for key in keys:
+        renderer._key_callback(renderer.window, key, 0, module.glfw.PRESS, 0)
+    monkeypatch.setattr(
+        module.glfw, "window_should_close", mock.MagicMock(side_effect=[False, True])
+    )
+    monkeypatch.setattr(renderer, "render", mock.MagicMock())
+    renderer.run()
+    renderer.render.assert_called_once_with()
+
+
+def test_cross_section_keys_work_without_an_update_callback(built_renderer, monkeypatch):
+    renderer, _, module = built_renderer
+    assert renderer.update_callback is None
+    glfw = module.glfw
+
+    _press_and_run_one_frame(renderer, module, monkeypatch, glfw.KEY_C)
+    assert renderer.cross_section and renderer.num_cells == 30
+
+    _press_and_run_one_frame(renderer, module, monkeypatch, glfw.KEY_L, glfw.KEY_L)
+    assert renderer.layer == 1  # one press per key per frame, as before
+
+    _press_and_run_one_frame(renderer, module, monkeypatch, glfw.KEY_X)
+    assert renderer.cs_axis == 1 and renderer.num_cells == 24
+
+    _press_and_run_one_frame(renderer, module, monkeypatch, glfw.KEY_J)
+    assert renderer.layer == 0
+
+
+def test_step_key_without_an_update_callback_does_nothing(built_renderer, monkeypatch):
+    renderer, uploads, module = built_renderer
+    before = len(uploads)
+
+    _press_and_run_one_frame(renderer, module, monkeypatch, module.glfw.KEY_P)
+
+    assert len(uploads) == before
+    assert not renderer.p_press
+
+
+def test_step_key_with_an_update_callback_shows_the_new_state(built_renderer, monkeypatch):
+    import numpy as np
+
+    renderer, uploads, module = built_renderer
+    new_state = np.full((4, 5, 6), 3.0)
+    renderer.update_callback = lambda: new_state
+
+    _press_and_run_one_frame(renderer, module, monkeypatch, module.glfw.KEY_P)
+
+    np.testing.assert_array_equal(uploads[-1][1], new_state)
+
+
+def test_gif_key_without_an_update_callback_calls_the_gif_callback(built_renderer, monkeypatch):
+    from unittest import mock
+
+    renderer, _, module = built_renderer
+    renderer.gif_callback = mock.MagicMock()
+
+    _press_and_run_one_frame(renderer, module, monkeypatch, module.glfw.KEY_G)
+
+    renderer.gif_callback.assert_called_once_with()
+
+
 def test_no_fake_backed_rendering_module_is_left_behind():
     """Runs after the faked tests in this file; they must have restored sys.modules."""
     import cellular_automata.rendering as rendering
