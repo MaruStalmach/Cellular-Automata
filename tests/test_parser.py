@@ -30,7 +30,8 @@ def _as_fake(renderer: object) -> FakeRenderer:
 
 def _write_config(tmp_path: Path, renderer_block: dict) -> Path:
     config = {
-        "sim": {"size": [3, 3, 3], "periodicity": "", "max_steps": 1, "render": True},
+        # seeded so the suite does not print the unseeded-run warning (tested in test_seeding)
+        "sim": {"size": [3, 3, 3], "periodicity": "", "max_steps": 1, "render": True, "seed": 1},
         "state_keys": [{"name": "alive"}],
         "rules": [{"name": "GameOfLife3D", "args": {"time_step": 1}}],
         "renderer": renderer_block,

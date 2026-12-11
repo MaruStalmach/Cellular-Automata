@@ -242,6 +242,42 @@ def test_rules_run_max_dt_over_dt_times_per_step():
     assert (slow.calls, fast.calls) == (1, 5)
 
 
+class _RecordingRule(Rule):
+    def __init__(self, geometry, time_step, name, log):
+        super().__init__(geometry, time_step)
+        self.name, self.log = name, log
+
+    def apply_state(self, state, ctx=None):
+        self.log.append(self.name)
+        return state
+
+
+@pytest.mark.parametrize(
+    ("dts", "expected"),
+    [
+        # slow listed first: one round-robin pass runs slow once, then fast finishes alone
+        ((5, 1), ["slow", "fast", "fast", "fast", "fast", "fast"]),
+        # fast listed first: the passes interleave, so slow runs second, not last
+        ((1, 5), ["fast", "slow", "fast", "fast", "fast", "fast"]),
+    ],
+)
+def test_step_runs_rules_round_robin_in_list_order(dts, expected):
+    """Each pass over the rule list runs every rule with runs left once, in list order.
+
+    A scheduler that ran each rule's runs as one block would give
+    [fast x5, slow] for the second case and fail here.
+    """
+    g = _geometry()
+    log: list[str] = []
+    names = ["slow" if dt == max(dts) else "fast" for dt in dts]
+    rules = [_RecordingRule(g, dt, name, log) for dt, name in zip(dts, names, strict=True)]
+    ca = CellularAutomaton(g, rules, state=State(g, cell_keys=["x"]), seed=0)
+
+    ca.step()
+
+    assert log == expected
+
+
 def test_warns_when_rule_runs_are_capped():
     g = _geometry()
     with pytest.warns(UserWarning, match="capped"):

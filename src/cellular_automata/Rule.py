@@ -110,11 +110,23 @@ class Rule(ABC):
         return order[first]
 
     def _layer_count(self, grid: np.ndarray) -> np.ndarray:
+        """Per-cell amount that `neighborhood_count` sums over the neighbours.
+
+        Asymmetric on purpose: a multi-layer key (one extra trailing axis) counts its
+        occupied layers, so a layer holding 7 counts as 1; a single-layer key is taken
+        by value, so a cell holding 10 counts as 10. Pinned by
+        `test_neighborhood_count_does_not_overflow_on_single_layer_values`.
+        """
         if grid.ndim == self.geometry.ndim + 1:
             return (grid > 0).sum(axis=-1)
         return grid.astype(np.int32, copy=False)
 
     def neighborhood_count(self, grid: np.ndarray):
+        """Sum `_layer_count` over each cell's neighbours (the cell itself excluded).
+
+        Multi-layer keys contribute occupied layers; single-layer keys contribute their
+        values (see `_layer_count`).
+        """
         dim_count = self._layer_count(grid)
         # int32: a 3D Moore neighbourhood of a 6-layer key holds up to 156 particles
         count = np.zeros_like(dim_count, dtype=np.int32)
