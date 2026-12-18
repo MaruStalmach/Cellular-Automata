@@ -743,7 +743,7 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
 <a id="hyg-6"></a>
 ### ~~HYG-6 - Unused code and dependencies (Low ✅)~~
 
-> **Status:** Fixed in [#77](https://github.com/MaruStalmach/Cellular-Automata/pull/77): the dead `Geometry` helpers are deleted; `h5py` is dropped; `matplotlib` and `scipy` move to the `research` extra, so the core depends on numpy only.
+> **Status:** Fixed in [#77](https://github.com/MaruStalmach/Cellular-Automata/pull/77): the dead `Geometry` helpers are deleted; `h5py` is dropped and `matplotlib` moves to the `research` extra. `scipy` stays a core dependency because `BiofilmDetachment` uses `scipy.ndimage` and `scipy.sparse` since [#84](https://github.com/MaruStalmach/Cellular-Automata/pull/84).
 
 - `Geometry.neighbours_of` (`Geometry.py:37`) and `Geometry.generate_neighbourhood_matrix` (`:76`) are used only by tests since [#61](https://github.com/MaruStalmach/Cellular-Automata/pull/61). `generate_neighbourhood_matrix` is the only reason `Geometry` imports `scipy`. Delete them with their tests, or mark them as public API on purpose.
 - `pyproject.toml`: nothing imports `h5py`, and only `tools/profiling/monitoring_sim.py` uses `matplotlib`. Drop `h5py` and move `matplotlib` to the `research` extra.
@@ -785,7 +785,7 @@ Each of these fails late, with a confusing error, or silently does the wrong thi
 - **Plan commits in every PR:** each of #53-#65 included updates to this file, making rebases conflict-prone. The plan was later updated separately in #67 and landed via #82; this update likewise records already-merged work and avoids marking unmerged changes as complete.
 - **Historical labels:** #62's commit is tagged PERF-2 but is mostly cross-section fixes; HYG-4 is used by both #55 and #64; #54 and #64 each bundle a second topic. Their descriptions disclose this.
 - **What happened on 2026-12-04:**
-  - #53-#65 again merged into their parent branches. #75 then landed them on `main` with new commit hashes, so `.git-blame-ignore-revs` pointed at a commit `main` doesn't have. It is fixed in the PR that brings this plan to `main`.
+  - #53-#65 again merged into their parent branches. #75 then landed them on `main` with new commit hashes, so `.git-blame-ignore-revs` pointed at a commit `main` doesn't have. [#82](https://github.com/MaruStalmach/Cellular-Automata/pull/82) fixed the hash when it brought this plan to `main`.
   - #67 (this plan update) stayed behind on `chore/ruff-format`.
   - PRs #69-#73 were rebased onto `main` and merged; #83 and #84 replaced stacked PRs #66 and #68 and are also merged to `main`.
 - **#42 remains open:** its current scope is a single-run gut simulation, data, and the gut search port—not merely the TSVs described in the original review. The title now reflects that scope, the TSVs are under `research/gut/data/`, and a data README is present. The PR body still lists D6 (data source/licence), D8 (species-code and abundance provenance), and modelling points as open; do not mark the gut port complete until those are resolved and the PR is merged.
