@@ -16,7 +16,9 @@ SIZE = (4, 4, 4)
 
 def _rule(size=SIZE, neighbourhood=None, **kwargs):
     axes = "xyz"[: len(size)]
-    geometry = Geometry(size, axes=axes, periodicity=axes[:2], neighbourhood=neighbourhood)
+    # every axis but the last wraps: the default wall is the low face of the last axis,
+    # and a wall can't sit on a wrapping axis
+    geometry = Geometry(size, axes=axes, periodicity=axes[:-1], neighbourhood=neighbourhood)
     args = {
         "time_step": 1800,
         "bacteria_keys": ["bacteria"],
