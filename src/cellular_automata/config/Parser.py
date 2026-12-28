@@ -2,7 +2,7 @@ import inspect
 import json
 import logging
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -50,12 +50,16 @@ def parse_dtype(name: str) -> np.dtype:
     return dtype
 
 
-def resolve_random_func(name: str, rng: np.random.Generator) -> Callable:
+def resolve_random_func(
+    name: str, rng: np.random.Generator, geometry: Geometry | None = None
+) -> Callable:
     """Look up a state `random_func` and make it draw from `rng`.
 
     `np.random.<method>` (or `random.<method>`) names map to that method of
     `rng`; other names are registered initialisers, and those that take an
-    `rng` argument (e.g. `random_seeds`) get it bound.
+    `rng` argument (e.g. `random_seeds`) get it bound. Those that take `walls` get
+    the geometry's walls bound when the config sets `sim.walls`; a `walls` entry in
+    `random_args` still overrides them.
     """
     if name.startswith(("np.random.", "random.")):
         method = name.split("random.", 1)[1]
@@ -67,13 +71,17 @@ def resolve_random_func(name: str, rng: np.random.Generator) -> Callable:
             )
         return getattr(rng, method)
     func = INITIALISERS.get(name)
+    parameters: Mapping[str, inspect.Parameter]
     try:
-        takes_rng = "rng" in inspect.signature(func).parameters
+        parameters = inspect.signature(func).parameters
     except (TypeError, ValueError):
-        takes_rng = False
-    if takes_rng:
-        return partial(func, rng=rng)
-    return func
+        parameters = {}
+    bound: dict = {}
+    if "rng" in parameters:
+        bound["rng"] = rng
+    if "walls" in parameters and geometry is not None and geometry.walls is not None:
+        bound["walls"] = geometry.walls
+    return partial(func, **bound) if bound else func
 
 
 def parse_json(filename) -> tuple[CellularAutomaton, "CARenderer | None"]:
@@ -127,7 +135,12 @@ def build_simulation(data: dict) -> CellularAutomaton:
         neighborhood = NEIGHBOURHOODS.get(n_n)()
 
     geometry = Geometry(
-        size=size, axes="xyz"[: len(size)], periodicity=period, neighbourhood=neighborhood
+        size=size,
+        axes="xyz"[: len(size)],
+        periodicity=period,
+        neighbourhood=neighborhood,
+        walls=sim_data.get("walls"),
+        flow_axis=sim_data.get("flow_axis"),
     )
 
     ### next create State obj
@@ -159,7 +172,7 @@ def build_simulation(data: dict) -> CellularAutomaton:
         if func_name is None:
             random_func.append(None)
         else:
-            random_func.append(resolve_random_func(func_name, init_rng))
+            random_func.append(resolve_random_func(func_name, init_rng, geometry))
 
     state = State(
         geometry=geometry,
