@@ -15,6 +15,7 @@ The simulator represents a spatial environment as a 3D grid. Each cell may conta
 - [Running Simulations](#running-simulations)
 - [Running Tests](#running-tests)
 - [Authors](#authors)
+- [Licence](#licence)
 
 ## Features
 
@@ -345,4 +346,8 @@ This repository was developed as a Master's research and software project for mo
 
 - **Authors:** Maria Stalmach, Jakub Wojciechowski
 - **Institution:** AGH University of Science and Technology
+
+## Licence
+
+The code is released under the [MIT License](LICENSE). The input data under `research/` is not covered by it: its sources and redistribution terms are still being checked (decision D6, [#91](https://github.com/MaruStalmach/Cellular-Automata/issues/91)).
 
