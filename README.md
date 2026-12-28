@@ -242,10 +242,14 @@ More examples are in `configs/examples/` and `research/bioreactor/configs/`.
 
 Each rule has its own `time_step` (`dt`), and one simulation step lasts as long as the **largest** `dt` among the rules:
 
-- During one step, each rule runs `floor(max_dt / dt)` times, **clipped to the range 1 to 500**.
+- During one step, each rule runs `max_dt / dt` times (rounded down if it isn't whole, with a warning), **capped at `sim.max_runs_per_step`** (default 500).
 - The runs are interleaved round-robin in the order the rules appear in the config, so rule order matters.
 
-For example, with `Diffusion` at `dt = 0.01` and `BacteriaGrowth` at `dt = 43200`, the ratio would be 4,320,000, but diffusion runs only 500 times per step. The cap is not reported, so keep it in mind when choosing time steps (tracked as BUG-5 in `docs/code-quality-plan.md`).
+The cap is part of the model, on purpose (decision D10, [#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)): more runs per step change the result little, and the bioreactor parameters are calibrated with it. For example, with `Diffusion` at `dt = 0.01` and `BacteriaGrowth` at `dt = 1800`, the ratio is 180,000, but diffusion runs 500 times per step. So a fast rule's `time_step` sets its share of the step, not its real speed.
+
+With the default cap, the simulation warns whenever it applies. Setting `"max_runs_per_step"` in `sim` (even to 500) makes the cap explicit and silences the warning.
+
+`Diffusion` treats non-periodic edges as reflecting walls. Particles that collide in one slot are deleted, and once `restore_threshold` of them (default 100) are lost, that many are put back at random in the `restore_face` layer (default `"z+"`, the highest z-layer with room). Mass is conserved on average (decision D4, #87).
 
 ### Reproducibility
 

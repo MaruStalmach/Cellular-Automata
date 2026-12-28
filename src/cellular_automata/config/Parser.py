@@ -209,6 +209,7 @@ def build_simulation(data: dict) -> CellularAutomaton:
         tracker=tracker,
         output_filename=output_filename,
         seed=seed,
+        max_runs_per_step=sim_data.get("max_runs_per_step"),
     )
     return ca_sim
 
