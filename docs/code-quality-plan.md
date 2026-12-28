@@ -571,7 +571,7 @@ The commit message "first iteration of tests" is misleading: that commit adds no
   - Commit `experiment.py` (or have it produce its output through `StateTracker`).
   - Add one `analysis` module that turns tracker output into an abundance table (`step, time, <species…>, occupied_cells, total_cells`) and one metric module (RMSE/MSE per species and over time), used by both studies.
   - Keep a species-name mapping file per dataset in `research/<study>/data/`.
-  - Document where `dynamo_data` comes from and its licence (**D6**). Fetch it with a script rather than committing it.
+  - Document where `dynamo_data` comes from and its licence (**D6**: keep the data and cite sources; collected in [#101](https://github.com/MaruStalmach/Cellular-Automata/issues/101)). Fetch it with a script rather than committing it.
   - Drop `allow_pickle`.
   - Write outputs to `research/gut/results/` (git-ignored), and archive the ones worth keeping on the `results` branch ([HYG-5](#hyg-5)).
 

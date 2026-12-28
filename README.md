@@ -375,5 +375,5 @@ This repository was developed as a Master's research and software project for mo
 
 ## Licence
 
-The code is released under the [MIT License](LICENSE). The input data under `research/` is not covered by it: its sources and redistribution terms are still being checked (decision D6, [#91](https://github.com/MaruStalmach/Cellular-Automata/issues/91)).
+The code is released under the [MIT License](LICENSE). The input data under `research/` comes from external sources and is not covered by it. It stays in the repo with its sources cited (decision D6, [#91](https://github.com/MaruStalmach/Cellular-Automata/issues/91)); the sources are being collected in [#101](https://github.com/MaruStalmach/Cellular-Automata/issues/101) and will be listed in each study's README.
 
