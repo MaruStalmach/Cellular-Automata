@@ -55,11 +55,11 @@ def test_rule_output_is_fixed_by_its_generator(index):
 
 def test_diffusion_refill_does_not_draw_from_global_rng(no_global_rng):
     rule = Diffusion(make_geometry(), time_step=1, a=7.4, p=0.07)
-    rule.lost_particles = rule.RESTORE_THRESHOLD
+    rule.lost_particles = rule.restore_threshold
 
     rule._restore_random()
 
-    assert int(rule.layers.sum()) == rule.RESTORE_THRESHOLD
+    assert int(rule.layers.sum()) == rule.restore_threshold
 
 
 def test_seeded_config_gives_identical_tracked_runs(tmp_path: Path):
