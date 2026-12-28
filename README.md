@@ -15,6 +15,7 @@ The simulator represents a spatial environment as a 3D grid. Each cell may conta
 - [Running Simulations](#running-simulations)
 - [Running Tests](#running-tests)
 - [Authors](#authors)
+- [Licence](#licence)
 
 ## Features
 
@@ -47,6 +48,8 @@ It handles:
 - Neighbor and offset calculations.
 - Spatial indexing.
 
+The neighbourhood (`sim.neighbourhood`, Moore by default) has an optional `sim.radius` (default 1): every cell within that distance is a neighbour, so Moore radius 2 in 3D is the 5×5×5 cube around a cell. Von Neumann uses distance along the axes, so its radius 2 in 3D has 24 neighbours (decision D9, [#89](https://github.com/MaruStalmach/Cellular-Automata/issues/89)). Some rules assume radius 1: `BiofilmDetachment` refuses larger radii, and `Utilization` normalises by a fixed 27 (the 3D Moore radius-1 neighbourhood plus the cell itself).
+
 The `periodicity` setting specifies which axes wrap around:
 
 - `"xyz"` — all axes are periodic.
@@ -55,6 +58,26 @@ The `periodicity` setting specifies which axes wrap around:
 - `""` — all axes are non-periodic.
 
 Every letter must name one of the grid's axes, so `"true"`, or `"z"` on a 2D grid, raises an error.
+
+#### Walls and flow
+
+Two optional `sim` settings describe the experiment's container once, for every rule:
+
+- `walls`: the grid faces that are walls, each an axis letter and a side. `"z-"` is the low-z face (index 0) and `"z+"` the high-z face, so a tube along z with walls at both y faces is `["y-", "y+"]`. A wall can't be on a periodic axis.
+- `flow_axis`: the axis that flow moves along, e.g. `"z"`.
+
+The rules that use a wall (`AntibioticEffect`, `BiofilmDetachment`, `BioreactorBiofilmDetachment`) and the `random_seeds` initialiser read `walls`; `GutDrift` reads `flow_axis`. Each also accepts its own `walls` / `flow_axis` argument (in `random_args` for `random_seeds`), which overrides the `sim` setting for that rule only.
+
+When neither is set, each rule keeps its own default, as before these settings existed:
+
+| Rule | Default |
+|---|---|
+| `AntibioticEffect`, `BioreactorBiofilmDetachment` | low face of the last axis (`["z-"]` in 3D) |
+| `BiofilmDetachment` | `["y-"]` |
+| `random_seeds` | `["z-"]` |
+| `GutDrift` | flows along the last axis (z) |
+
+These defaults disagree with each other, so new configs should set `sim.walls` (and `sim.flow_axis` if they use `GutDrift`) explicitly.
 
 ### State
 
@@ -183,7 +206,7 @@ Simulations are configured with JSON files and built by `cellular_automata.confi
 
 | Section | Required | Contents |
 |---|---|---|
-| `sim` | yes | `size`, `periodicity` (axes that wrap around, e.g. `"xy"`), `max_steps`, `render`; optional `neighbourhood` (`MooreNeighbourhood` by default), `dtype` and `seed` (see [Reproducibility](#reproducibility)) |
+| `sim` | yes | `size`, `periodicity` (axes that wrap around, e.g. `"xy"`), `max_steps`, `render`; optional `neighbourhood` (`MooreNeighbourhood` by default), `dtype`, `seed` (see [Reproducibility](#reproducibility)), and `walls` and `flow_axis` (see [Walls and flow](#walls-and-flow)) |
 | `state_keys` | yes | One entry per state variable: `name`, `layers`, `dtype` (a numpy type name, e.g. `"np.uint8"` or `"float32"`), and optional random initialisation (`random`, `random_func`, `random_args`); `random_func` is `np.random.<method>` or a registered initialiser (`init_block`, `random_seeds`) |
 | `rules` | yes | One entry per rule: `name` (the rule class) and `args` (constructor arguments; every rule needs `time_step`, a finite number > 0) |
 | `tracker` | no | Records the state and saves it to `output_files/tracked_simulations/<save_as>.npz` at `max_steps`. `args.keys` picks the keys (default: all); `args.record_every: N` records every Nth step (default 1), plus the first and last |
@@ -243,10 +266,14 @@ More examples are in `configs/examples/` and `research/bioreactor/configs/`.
 
 Each rule has its own `time_step` (`dt`), and one simulation step lasts as long as the **largest** `dt` among the rules:
 
-- During one step, each rule runs `floor(max_dt / dt)` times, **clipped to the range 1 to 500**.
+- During one step, each rule runs `max_dt / dt` times (rounded down if it isn't whole, with a warning), **capped at `sim.max_runs_per_step`** (default 500).
 - The runs are interleaved round-robin in the order the rules appear in the config, so rule order matters.
 
-For example, with `Diffusion` at `dt = 0.01` and `BacteriaGrowth` at `dt = 43200`, the ratio would be 4,320,000, but diffusion runs only 500 times per step. The cap is not reported, so keep it in mind when choosing time steps (tracked as BUG-5 in `docs/code-quality-plan.md`).
+The cap is part of the model, on purpose (decision D10, [#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)): more runs per step change the result little, and the bioreactor parameters are calibrated with it. For example, with `Diffusion` at `dt = 0.01` and `BacteriaGrowth` at `dt = 1800`, the ratio is 180,000, but diffusion runs 500 times per step. So a fast rule's `time_step` sets its share of the step, not its real speed.
+
+With the default cap, the simulation warns whenever it applies. Setting `"max_runs_per_step"` in `sim` (even to 500) makes the cap explicit and silences the warning.
+
+`Diffusion` treats non-periodic edges as reflecting walls. Particles that collide in one slot are deleted, and once `restore_threshold` of them (default 100) are lost, that many are put back at random in the `restore_face` layer (default `"z+"`, the highest z-layer with room). Mass is conserved on average (decision D4, #87).
 
 ### Reproducibility
 
@@ -346,4 +373,8 @@ This repository was developed as a Master's research and software project for mo
 
 - **Authors:** Maria Stalmach, Jakub Wojciechowski
 - **Institution:** AGH University of Science and Technology
+
+## Licence
+
+The code is released under the [MIT License](LICENSE). The input data under `research/` is not covered by it: its sources and redistribution terms are still being checked (decision D6, [#91](https://github.com/MaruStalmach/Cellular-Automata/issues/91)).
 
