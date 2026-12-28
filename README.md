@@ -58,6 +58,26 @@ The `periodicity` setting specifies which axes wrap around:
 
 Every letter must name one of the grid's axes, so `"true"`, or `"z"` on a 2D grid, raises an error.
 
+#### Walls and flow
+
+Two optional `sim` settings describe the experiment's container once, for every rule:
+
+- `walls`: the grid faces that are walls, each an axis letter and a side. `"z-"` is the low-z face (index 0) and `"z+"` the high-z face, so a tube along z with walls at both y faces is `["y-", "y+"]`. A wall can't be on a periodic axis.
+- `flow_axis`: the axis that flow moves along, e.g. `"z"`.
+
+The rules that use a wall (`AntibioticEffect`, `BiofilmDetachment`, `BioreactorBiofilmDetachment`) and the `random_seeds` initialiser read `walls`; `GutDrift` reads `flow_axis`. Each also accepts its own `walls` / `flow_axis` argument (in `random_args` for `random_seeds`), which overrides the `sim` setting for that rule only.
+
+When neither is set, each rule keeps its own default, as before these settings existed:
+
+| Rule | Default |
+|---|---|
+| `AntibioticEffect`, `BioreactorBiofilmDetachment` | low face of the last axis (`["z-"]` in 3D) |
+| `BiofilmDetachment` | `["y-"]` |
+| `random_seeds` | `["z-"]` |
+| `GutDrift` | flows along the last axis (z) |
+
+These defaults disagree with each other, so new configs should set `sim.walls` (and `sim.flow_axis` if they use `GutDrift`) explicitly.
+
 ### State
 
 `State` stores values associated with every grid cell. State variables are stored as separate NumPy arrays in an internal dictionary.
@@ -185,7 +205,7 @@ Simulations are configured with JSON files and built by `cellular_automata.confi
 
 | Section | Required | Contents |
 |---|---|---|
-| `sim` | yes | `size`, `periodicity` (axes that wrap around, e.g. `"xy"`), `max_steps`, `render`; optional `neighbourhood` (`MooreNeighbourhood` by default), `dtype` and `seed` (see [Reproducibility](#reproducibility)) |
+| `sim` | yes | `size`, `periodicity` (axes that wrap around, e.g. `"xy"`), `max_steps`, `render`; optional `neighbourhood` (`MooreNeighbourhood` by default), `dtype`, `seed` (see [Reproducibility](#reproducibility)), and `walls` and `flow_axis` (see [Walls and flow](#walls-and-flow)) |
 | `state_keys` | yes | One entry per state variable: `name`, `layers`, `dtype` (a numpy type name, e.g. `"np.uint8"` or `"float32"`), and optional random initialisation (`random`, `random_func`, `random_args`); `random_func` is `np.random.<method>` or a registered initialiser (`init_block`, `random_seeds`) |
 | `rules` | yes | One entry per rule: `name` (the rule class) and `args` (constructor arguments; every rule needs `time_step`, a finite number > 0) |
 | `tracker` | no | Records the state and saves it to `output_files/tracked_simulations/<save_as>.npz` at `max_steps`. `args.keys` picks the keys (default: all); `args.record_every: N` records every Nth step (default 1), plus the first and last |
