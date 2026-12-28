@@ -127,7 +127,11 @@ def build_simulation(data: dict) -> CellularAutomaton:
         neighborhood = NEIGHBOURHOODS.get(n_n)()
 
     geometry = Geometry(
-        size=size, axes="xyz"[: len(size)], periodicity=period, neighbourhood=neighborhood
+        size=size,
+        axes="xyz"[: len(size)],
+        periodicity=period,
+        neighbourhood=neighborhood,
+        radius=sim_data.get("radius", 1),
     )
 
     ### next create State obj

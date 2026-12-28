@@ -47,6 +47,8 @@ It handles:
 - Neighbor and offset calculations.
 - Spatial indexing.
 
+The neighbourhood (`sim.neighbourhood`, Moore by default) has an optional `sim.radius` (default 1): every cell within that distance is a neighbour, so Moore radius 2 in 3D is the 5×5×5 cube around a cell. Von Neumann uses distance along the axes, so its radius 2 in 3D has 24 neighbours (decision D9, [#89](https://github.com/MaruStalmach/Cellular-Automata/issues/89)). Some rules assume radius 1: `BiofilmDetachment` refuses larger radii, and `Utilization` normalises by a fixed 27 (the 3D Moore radius-1 neighbourhood plus the cell itself).
+
 The `periodicity` setting specifies which axes wrap around:
 
 - `"xyz"` — all axes are periodic.

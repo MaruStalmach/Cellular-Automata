@@ -11,6 +11,8 @@ class Geometry:
         size (tuple[int, ...]): Spatial dimensions of the grid (e.g., (10, 10) or (10, 10, 10))
         axes (str): String identifier for each axis (e.g., "xy" or "xyz")
         periodicity (str): Axes with periodic (wrapping) boundaries (e.g., "xy" means both x and y wrap); every letter must be one of `axes`, otherwise ValueError
+        radius (int): Neighbourhood radius; every cell within it is a neighbour (Moore:
+            Chebyshev distance, von Neumann: Manhattan distance). Default 1
     """
 
     def __init__(
@@ -19,6 +21,7 @@ class Geometry:
         axes: str,
         periodicity: str,
         neighbourhood: Neighbourhood | None = None,
+        radius: int = 1,
     ):
         self.periodicity = periodicity.lower()
         self.axes = axes.lower()
@@ -38,5 +41,8 @@ class Geometry:
             dim_idx for dim_idx, axis in enumerate(self.axes) if axis in self.periodicity
         }
 
+        if isinstance(radius, bool) or not isinstance(radius, (int, np.integer)) or radius < 1:
+            raise ValueError(f"radius must be a whole number >= 1, got {radius!r}")
+        self.radius = int(radius)
         self.neighbourhood = neighbourhood or MooreNeighbourhood()
-        self._offsets = self.neighbourhood.generate_offsets(self.ndim)
+        self._offsets = self.neighbourhood.generate_offsets(self.ndim, radius=self.radius)
