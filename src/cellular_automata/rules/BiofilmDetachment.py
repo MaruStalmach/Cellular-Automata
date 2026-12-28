@@ -3,47 +3,11 @@ from scipy.ndimage import label
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
-from cellular_automata.Geometry import Geometry
 from cellular_automata.registry import register_rule
 from cellular_automata.Rule import Rule, StepContext, require_3d
 from cellular_automata.State import State
 
 DEFAULT_WALLS = ("y-",)
-
-
-def parse_walls(geometry: Geometry, walls) -> list[tuple[int, int]]:
-    """Turn wall names such as "y-" (the low-y face) into (axis index, side) pairs.
-
-    The side is -1 for the low face (index 0) and +1 for the high face.
-    """
-    if isinstance(walls, str):
-        raise ValueError(f"BiofilmDetachment: walls must be a list, e.g. [{walls!r}]")
-    walls = list(DEFAULT_WALLS if walls is None else walls)
-    if not walls:
-        raise ValueError("BiofilmDetachment: walls must name at least one wall")
-    parsed: list[tuple[int, int]] = []
-    for wall in walls:
-        if not (
-            isinstance(wall, str)
-            and len(wall) == 2
-            and wall[0] in geometry.axes
-            and wall[1] in "+-"
-        ):
-            raise ValueError(
-                f"BiofilmDetachment: wall {wall!r} must be an axis of {geometry.axes!r} "
-                "followed by '-' (low face) or '+' (high face), e.g. 'y-'"
-            )
-        axis = geometry.axes.index(wall[0])
-        if axis in geometry.periodic_dims:
-            raise ValueError(
-                f"BiofilmDetachment: wall {wall!r} is on the periodic axis {wall[0]!r}, "
-                "which has no faces"
-            )
-        side = -1 if wall[1] == "-" else 1
-        if (axis, side) in parsed:
-            raise ValueError(f"BiofilmDetachment: wall {wall!r} is listed twice")
-        parsed.append((axis, side))
-    return parsed
 
 
 @register_rule
@@ -80,9 +44,9 @@ class BiofilmDetachment(Rule):
     - species_keys - species that can attach (no attachment without them)
     - attachment_probability - chance per call that a floating bacterium on biofilm attaches
     - walls - the grid faces that are gut wall, each an axis and a side: "y-" is
-      the low-y face (the floor when rendered), "y+" the high-y face. Default
-      ["y-"]. With several walls each cell uses its nearest one, and the one
-      listed first on a tie.
+      the low-y face (the floor when rendered), "y+" the high-y face. Default: the
+      config's `sim.walls`, or ["y-"] if it sets none. With several walls each cell
+      uses its nearest one, and the one listed first on a tie.
     """
 
     def __init__(
@@ -111,31 +75,13 @@ class BiofilmDetachment(Rule):
                 "BiofilmDetachment: only radius-1 neighbourhoods (Moore, von Neumann) are supported"
             )
 
-        self.walls = parse_walls(geometry, walls)
-        distance, self.nearest_wall = self._wall_distances()
+        self.walls = geometry.resolve_walls(walls, DEFAULT_WALLS, "BiofilmDetachment")
+        distance, self.nearest_wall = geometry.wall_distances(self.walls)
         self.touches_wall = distance == 0
         scaled = distance.astype(np.float32) / max(1, int(distance.max()))
         self.probabilities = np.clip(
             np.float32(self.detachment_probability) * scaled**2, 0.0, 1.0
         ).astype(np.float32)
-
-    def _wall_distances(self) -> tuple[np.ndarray, np.ndarray]:
-        """Distance in cells from every cell to its nearest wall, and that wall's index (int8).
-
-        On a tie the wall listed first wins.
-        """
-        size = self.geometry.size
-        distance = np.full(size, np.iinfo(np.int32).max, dtype=np.int32)
-        nearest = np.zeros(size, dtype=np.int8)
-        for wall_index, (axis, side) in enumerate(self.walls):
-            index = np.arange(size[axis], dtype=np.int32)
-            along = index if side < 0 else size[axis] - 1 - index
-            shape = [1] * len(size)
-            shape[axis] = -1
-            closer = along.reshape(shape) < distance  # strictly closer, so ties stay put
-            distance = np.where(closer, along.reshape(shape), distance)
-            nearest[closer] = wall_index
-        return distance, nearest
 
     def apply_state(self, state: State, ctx: StepContext | None = None) -> State:
         biofilm_grid = state["biofilm"]

@@ -19,8 +19,8 @@ class AntibioticEffect(Rule):
         base_prob * (time_step / reference_time_step) * (1 + effectiveness[i])
         / (1 + protecting_neighbours / (neighbourhood size + 1))
 
-    where protecting_neighbours counts biofilm neighbours plus, in the bottom
-    z-layer, the wall cells the neighbourhood reaches past the edge.
+    where protecting_neighbours counts biofilm neighbours plus, in a layer touching
+    a wall, the wall cells the neighbourhood reaches past that face.
 
     args:
     - bacteria_keys, effectiveness - one effectiveness per key, each >= -1
@@ -30,6 +30,8 @@ class AntibioticEffect(Rule):
     - reference_time_step - the time step base_prob is calibrated for
     - inoculation_start, inoculation_end - dosing window in steps (end
       exclusive; None means until the end of the run)
+    - walls - wall faces such as ["z-"] (the low-z face). Default: the config's
+      `sim.walls`, or the low face of the last axis (["z-"] in 3D) if it sets none
     """
 
     def __init__(
@@ -43,6 +45,7 @@ class AntibioticEffect(Rule):
         inoculation_start: int = 0,
         inoculation_end: int | None = None,
         reference_time_step: float = DEFAULT_REFERENCE_TIME_STEP,
+        walls: list[str] | None = None,
     ):
         super().__init__(geometry, time_step)
         if len(bacteria_keys) != len(effectiveness):
@@ -62,15 +65,22 @@ class AntibioticEffect(Rule):
         self.scale = time_step / reference_time_step
         self.start = inoculation_start
         self.end = inoculation_end
-        # the wall sits below index 0 of the last axis, z in 3D (ARCH-2 will make it
-        # configurable)
-        self.wall_neighbours = sum(1 for offset in geometry._offsets if offset[-1] < 0)
+        self.walls = geometry.resolve_walls(walls, [f"{geometry.axes[-1]}-"], "AntibioticEffect")
+        # for each wall: the face layer it touches, and how many neighbour offsets
+        # reach past that face into the wall
+        self.wall_faces: list[tuple[tuple[slice | int, ...], int]] = []
+        for axis, side in self.walls:
+            face: list[slice | int] = [slice(None)] * geometry.ndim
+            face[axis] = 0 if side < 0 else -1
+            reaching = sum(1 for offset in geometry._offsets if offset[axis] * side > 0)
+            self.wall_faces.append((tuple(face), reaching))
         self.neighbourhood_size = len(geometry._offsets) + 1
 
     def death_probability(self, biofilm: np.ndarray) -> np.ndarray:
         """Per-cell death probability for effectiveness 0, given the biofilm grid."""
         protecting = self.neighborhood_count(biofilm).astype(np.float64)
-        protecting[..., 0] += self.wall_neighbours
+        for face, reaching in self.wall_faces:
+            protecting[face] += reaching
         return self.base_prob * self.scale / (1 + protecting / self.neighbourhood_size)
 
     def apply_state(self, state: State, ctx: StepContext | None = None):

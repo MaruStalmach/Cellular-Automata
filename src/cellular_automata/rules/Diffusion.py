@@ -13,7 +13,17 @@ class Diffusion(Rule):
     arguments:
     a - defined as p0/p3, where p0 is probability that a particle wont change direction and p3 is probability that a particle will make a 180 deg turn
     p - probability for a particle to do a 90 deg turn. p=p1=p2=p4=p5 because of symmetry.
+    restore_threshold - how many lost particles are put back at once (default 100)
+    restore_face - where they are put back: an axis and a side, e.g. "z+" (default) is the
+        highest z-layer that has empty slots, "z-" the lowest
 
+    Boundaries (decision D4, #87):
+    - non-periodic edges reflect: a particle about to leave the grid turns 180 degrees
+      instead, so no particle leaves through an edge
+    - when particles collide in one slot, all but one are deleted and counted as lost;
+      once `restore_threshold` are lost, that many are placed at random in empty slots
+      of the `restore_face` layer (fewer if it has fewer empty slots; the rest wait),
+      so collisions conserve mass on average
     """
 
     def __init__(
@@ -25,9 +35,34 @@ class Diffusion(Rule):
         target_key: str = "substrate",
         biofilm_key: str | None = None,
         biofilm_disruption: float = 0.8,
+        restore_threshold: int = 100,
+        restore_face: str = "z+",
     ):
         super().__init__(geometry, time_step)
         require_3d(type(self).__name__, geometry)
+
+        if (
+            isinstance(restore_threshold, bool)
+            or not isinstance(restore_threshold, (int, np.integer))
+            or restore_threshold < 1
+        ):
+            raise ValueError(
+                f"Diffusion: restore_threshold must be a whole number >= 1, "
+                f"got {restore_threshold!r}"
+            )
+        if not (
+            isinstance(restore_face, str)
+            and len(restore_face) == 2
+            and restore_face[0] in geometry.axes
+            and restore_face[1] in "+-"
+        ):
+            raise ValueError(
+                f"Diffusion: restore_face {restore_face!r} must be an axis of "
+                f"{geometry.axes!r} followed by '+' (high side) or '-' (low side), e.g. 'z+'"
+            )
+        self.restore_threshold = int(restore_threshold)
+        self.restore_axis = geometry.axes.index(restore_face[0])
+        self.restore_high = restore_face[1] == "+"
 
         self.target_key = target_key
         self.biofilm_key = biofilm_key
@@ -47,8 +82,6 @@ class Diffusion(Rule):
         self.shift_buffer = np.zeros(shape=geometry.size, dtype=np.uint8)
         self._slot_index = np.arange(6, dtype=np.uint8)
         self.lost_particles: int = 0
-
-        self.RESTORE_THRESHOLD = 100
 
     @staticmethod
     def _direction_probabilities(a: float, p: float, where: str) -> list[float]:
@@ -195,25 +228,28 @@ class Diffusion(Rule):
         # naive collision resolution -> delete colliding particles
         # (the boundary model is an open question: D4 in docs/code-quality-plan.md)
         self.layers[self.layers > 1] = 1
-        # put lost particles back in batches of RESTORE_THRESHOLD
-        if self.lost_particles >= self.RESTORE_THRESHOLD:
+        # put lost particles back in batches of restore_threshold
+        if self.lost_particles >= self.restore_threshold:
             self._restore_random()
 
         state[self.target_key] = self.layers[...]
         return state
 
     def _restore_random(self):
-        """Place up to RESTORE_THRESHOLD lost particles in the highest z-layer with empty slots.
+        """Place up to restore_threshold lost particles in the restore_face layer.
 
-        Only as many as there are empty slots are placed; the rest stay counted in
-        `lost_particles` and are placed in a later step.
+        That is the highest (or, for a "-" face, lowest) layer along the restore axis
+        that has empty slots. Only as many as there are empty slots are placed; the
+        rest stay counted in `lost_particles` and are placed in a later step.
         """
-        c1, c2, c3, c4 = np.nonzero(self.layers == 0)
-        if c3.size == 0:
+        empty = np.nonzero(self.layers == 0)  # x, y, z, slot
+        if empty[0].size == 0:
             return
-        z_mask = c3 == c3.max()
-        c1, c2, c3, c4 = c1[z_mask], c2[z_mask], c3[z_mask], c4[z_mask]
-        count = min(self.RESTORE_THRESHOLD, c1.shape[0])
-        selection = self.rng.choice(a=c1.shape[0], size=(count,), replace=False)
-        self.layers[c1[selection], c2[selection], c3[selection], c4[selection]] = 1
+        along = empty[self.restore_axis]
+        layer = along.max() if self.restore_high else along.min()
+        in_layer = along == layer
+        empty = tuple(coords[in_layer] for coords in empty)
+        count = min(self.restore_threshold, empty[0].shape[0])
+        selection = self.rng.choice(a=empty[0].shape[0], size=(count,), replace=False)
+        self.layers[tuple(coords[selection] for coords in empty)] = 1
         self.lost_particles -= count

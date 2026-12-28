@@ -4,7 +4,7 @@ Calibration of the cellular automaton against bioreactor community data: species
 
 | Folder | Contents |
 |---|---|
-| `configs/` | Simulation configs for this study (`full*.json`, `bo.json`, `screen*.json`, `*antib*.json`, ...). `configs/screening_runs/` holds the config of each scoring run the screening / BO scripts make; it is git-ignored. |
+| `configs/` | Simulation configs for this study. `base.json` holds the shared model (grid, state keys, rules); `screen.json`, `screen2.json`, `bo.json`, `full18.json`, `calibrated_antib.json` and `precal_antib.json` each `extends` it and list only what differs (interactions, an antibiotic rule, the tracker name). `antibiotic.json`, `fast.json` and `diffusion_in_biofilm.json` are standalone. `configs/archive/` keeps the old `full*` configs as a record; they aren't maintained (see its README). `configs/screening_runs/` holds the config of each scoring run the screening / BO scripts make (fully resolved); it is git-ignored. |
 | `data/` | Input community data (OTU / ASV tables, metadata, filtered families). |
 | `notebooks/` | Data exploration and result visualisation. |
 | `scripts/` | `screening.py`, `bayesian_optimization.py`, `analyze_screening.py`; `bioreactor_common.py` holds the shared paths and reads the base interactions from a config. |

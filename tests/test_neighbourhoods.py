@@ -3,6 +3,8 @@ from itertools import product
 import numpy as np
 import pytest
 
+from cellular_automata.config.Parser import build_simulation
+from cellular_automata.Geometry import Geometry
 from cellular_automata.neighbourhoods.MooreNeighbourhood import MooreNeighbourhood
 from cellular_automata.neighbourhoods.VonNeumannNeighbourhood import VonNeumannNeighbourhood
 
@@ -123,17 +125,53 @@ def test_von_neumann_3d(von_neumann):
     assert actual_set == expected_set
 
 
-def test_radius_scaling_3d(moore, von_neumann):
+def test_radius_fills_every_cell_within_it_3d(moore, von_neumann):
+    """D9 (#89): radius r means every cell within r, not only cells at exactly +-r."""
     radius = 2
-    moore_offsets = moore.generate_offsets(ndim=3, radius=radius)
-    vn_offsets = von_neumann.generate_offsets(ndim=3, radius=radius)
+    moore_offsets = {tuple(o) for o in moore.generate_offsets(ndim=3, radius=radius)}
+    vn_offsets = {tuple(o) for o in von_neumann.generate_offsets(ndim=3, radius=radius)}
 
-    expected_moore_len = 3**3 - 1
-    assert len(moore_offsets) == expected_moore_len
+    cube = set(product(range(-2, 3), repeat=3)) - {(0, 0, 0)}
+    assert moore_offsets == cube  # Chebyshev distance <= 2: 5**3 - 1 = 124
+    assert vn_offsets == {o for o in cube if sum(map(abs, o)) <= 2}  # Manhattan: 24
+    assert len(moore_offsets) == 124 and len(vn_offsets) == 24
+    assert (-1, 0, 0) in vn_offsets and (1, 1, 0) in vn_offsets and (2, 0, 0) in vn_offsets
 
-    assert len(vn_offsets) == 6
 
-    vn_actual_set = set(tuple(offset) for offset in vn_offsets)
-    assert (-radius, 0, 0) in vn_actual_set
-    assert (0, radius, 0) in vn_actual_set
-    assert (-1, 0, 0) not in vn_actual_set
+@pytest.mark.parametrize("ndim", [1, 2, 3])
+def test_radius_one_keeps_the_old_offset_order(moore, von_neumann, ndim):
+    """Rules pick neighbours by index, so radius 1 must not reorder the offsets."""
+    np.testing.assert_array_equal(
+        moore.generate_offsets(ndim=ndim, radius=1),
+        [o for o in product((-1, 0, 1), repeat=ndim) if any(o)],
+    )
+    np.testing.assert_array_equal(
+        von_neumann.generate_offsets(ndim=ndim, radius=1),
+        [
+            [(sign if axis == dim else 0) for axis in range(ndim)]
+            for dim in range(ndim)
+            for sign in (-1, 1)
+        ],
+    )
+
+
+def test_von_neumann_lists_offsets_by_distance(von_neumann):
+    distances = [sum(map(abs, o)) for o in von_neumann.generate_offsets(ndim=2, radius=3)]
+
+    assert distances == sorted(distances)
+    assert len(distances) == 24  # 4 + 8 + 12
+
+
+def test_geometry_and_config_pass_the_radius():
+    assert len(Geometry((5, 5, 5), axes="xyz", periodicity="", radius=2)._offsets) == 124
+    assert Geometry((5, 5, 5), axes="xyz", periodicity="").radius == 1
+    for bad in (0, 1.5, True):
+        with pytest.raises(ValueError, match="radius"):
+            Geometry((5, 5, 5), axes="xyz", periodicity="", radius=bad)
+
+    config = {
+        "sim": {"size": [5, 5, 5], "periodicity": "", "max_steps": 1, "seed": 1, "radius": 2},
+        "state_keys": [{"name": "alive"}],
+        "rules": [{"name": "GameOfLife3D", "args": {"time_step": 1}}],
+    }
+    assert build_simulation(config).geometry.radius == 2

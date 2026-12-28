@@ -16,6 +16,8 @@ from cellular_automata.tracking.StateTracker import StateTracker
 logger = logging.getLogger(__name__)
 
 # upper bound on how often one rule runs per step, to keep a step's cost bounded
+# default cap on how often a rule runs per step (decision D10, #87): the bioreactor model
+# is calibrated with it, since more runs change the result little; see the README time model
 MAX_RUNS_PER_STEP = 500
 
 
@@ -88,6 +90,9 @@ class CellularAutomaton:
     - seed - seeds each rule's `rng` (and the state, if the simulation creates
       it; a `state` passed in keeps its own values). If None a random seed is
       picked and stored in `self.seed`
+    - max_runs_per_step - the most times a rule runs per step. None means the
+      default, MAX_RUNS_PER_STEP (500), and warns when it caps a rule; an explicit
+      value is taken as intended and doesn't warn
     """
 
     def __init__(
@@ -99,7 +104,20 @@ class CellularAutomaton:
         tracker: StateTracker | None = None,
         output_filename: str | None = None,
         seed: int | None = None,
+        max_runs_per_step: int | None = None,
     ):
+        if max_runs_per_step is not None and (
+            isinstance(max_runs_per_step, bool)
+            or not isinstance(max_runs_per_step, (int, np.integer))
+            or max_runs_per_step < 1
+        ):
+            raise ValueError(
+                f"max_runs_per_step must be a whole number >= 1, got {max_runs_per_step!r}"
+            )
+        self.cap_is_explicit = max_runs_per_step is not None
+        self.max_runs_per_step = (
+            MAX_RUNS_PER_STEP if max_runs_per_step is None else int(max_runs_per_step)
+        )
         self.seed = resolve_seed(seed)
         check_grid_sizes(geometry, rules, state)
         self.rules = rules
@@ -147,14 +165,20 @@ class CellularAutomaton:
                 f"multiple of its time_step {rule.dt}; it runs {runs} times per step",
                 stacklevel=3,
             )
-        if runs > MAX_RUNS_PER_STEP:
-            warnings.warn(
+        if runs > self.max_runs_per_step:
+            message = (
                 f"{type(rule).__name__}: would run {runs} times per step "
                 f"(step length {self.max_dt} / time_step {rule.dt}) but is capped at "
-                f"{MAX_RUNS_PER_STEP}, so it advances slower than its time_step implies",
-                stacklevel=3,
+                f"{self.max_runs_per_step}, so it advances slower than its time_step implies"
             )
-        return int(np.clip(runs, 1, MAX_RUNS_PER_STEP))
+            if self.cap_is_explicit:
+                logger.info(message)
+            else:
+                warnings.warn(
+                    message + "; set sim.max_runs_per_step to make the cap explicit",
+                    stacklevel=3,
+                )
+        return int(np.clip(runs, 1, self.max_runs_per_step))
 
     def step(self):
         """increments the timestep of the simulation and applies all"""

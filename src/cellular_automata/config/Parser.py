@@ -2,7 +2,7 @@ import inspect
 import json
 import logging
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -50,12 +50,16 @@ def parse_dtype(name: str) -> np.dtype:
     return dtype
 
 
-def resolve_random_func(name: str, rng: np.random.Generator) -> Callable:
+def resolve_random_func(
+    name: str, rng: np.random.Generator, geometry: Geometry | None = None
+) -> Callable:
     """Look up a state `random_func` and make it draw from `rng`.
 
     `np.random.<method>` (or `random.<method>`) names map to that method of
     `rng`; other names are registered initialisers, and those that take an
-    `rng` argument (e.g. `random_seeds`) get it bound.
+    `rng` argument (e.g. `random_seeds`) get it bound. Those that take `walls` get
+    the geometry's walls bound when the config sets `sim.walls`; a `walls` entry in
+    `random_args` still overrides them.
     """
     if name.startswith(("np.random.", "random.")):
         method = name.split("random.", 1)[1]
@@ -67,13 +71,89 @@ def resolve_random_func(name: str, rng: np.random.Generator) -> Callable:
             )
         return getattr(rng, method)
     func = INITIALISERS.get(name)
+    parameters: Mapping[str, inspect.Parameter]
     try:
-        takes_rng = "rng" in inspect.signature(func).parameters
+        parameters = inspect.signature(func).parameters
     except (TypeError, ValueError):
-        takes_rng = False
-    if takes_rng:
-        return partial(func, rng=rng)
-    return func
+        parameters = {}
+    bound: dict = {}
+    if "rng" in parameters:
+        bound["rng"] = rng
+    if "walls" in parameters and geometry is not None and geometry.walls is not None:
+        bound["walls"] = geometry.walls
+    return partial(func, **bound) if bound else func
+
+
+# top-level lists whose entries an extending config matches by "name"
+NAMED_LISTS = ("rules", "state_keys")
+
+
+def load_config(filename) -> dict:
+    """Load a JSON config, resolving `"extends"` (decision D5, #90).
+
+    A config with `"extends": "<path>"` (relative to its own folder) starts from that
+    config, itself resolved first, and overrides it:
+
+    - objects merge key by key, recursively, keeping the base's key order
+    - in `rules` and `state_keys`, an entry is matched to the base entry with the same
+      `name` and merged into it; an entry with a new name is added at the end
+    - anything else (numbers, strings, other lists) replaces the base value
+
+    The result has no `"extends"` key.
+    """
+    return _load_config(Path(filename), ())
+
+
+def _load_config(path: Path, chain: tuple[Path, ...]) -> dict:
+    path = path.resolve()
+    if path in chain:
+        cycle = " -> ".join(p.name for p in (*chain, path))
+        raise ValueError(f"config extends itself: {cycle}")
+    if not path.is_file():
+        raise FileNotFoundError(f"Config file not found: {path}")
+    with open(path, "r", encoding="utf-8") as file:
+        data = json.load(file)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name}: a config must be a JSON object")
+    base_name = data.pop("extends", None)
+    if base_name is None:
+        return data
+    if not isinstance(base_name, str):
+        raise ValueError(f"{path.name}: extends must be a file path, got {base_name!r}")
+    base = _load_config(path.parent / base_name, (*chain, path))
+    return _merge(base, data, where=path.name)
+
+
+def _merge(base, override, where: str):
+    if isinstance(base, dict) and isinstance(override, dict):
+        merged = dict(base)
+        for key, value in override.items():
+            if key in merged and key in NAMED_LISTS:
+                merged[key] = _merge_named(merged[key], value, f"{where}: {key}")
+            elif key in merged:
+                merged[key] = _merge(merged[key], value, f"{where}: {key}")
+            else:
+                merged[key] = value
+        return merged
+    return override
+
+
+def _merge_named(base: list, override: list, where: str) -> list:
+    if not (isinstance(base, list) and isinstance(override, list)):
+        raise ValueError(f"{where} must be a list in both configs")
+    merged = list(base)
+    for entry in override:
+        name = entry.get("name") if isinstance(entry, dict) else None
+        if name is None:
+            raise ValueError(f"{where}: every entry of an extending config needs a name")
+        matches = [i for i, b in enumerate(merged) if isinstance(b, dict) and b.get("name") == name]
+        if len(matches) > 1:
+            raise ValueError(f"{where}: the base has {len(matches)} entries named {name!r}")
+        if matches:
+            merged[matches[0]] = _merge(merged[matches[0]], entry, f"{where}[{name}]")
+        else:
+            merged.append(entry)
+    return merged
 
 
 def parse_json(filename) -> tuple[CellularAutomaton, "CARenderer | None"]:
@@ -90,8 +170,7 @@ def parse_json(filename) -> tuple[CellularAutomaton, "CARenderer | None"]:
             "current directory, e.g. configs/examples/demo.json"
         )
 
-    with open(config_path, "r") as file:
-        data = json.load(file)
+    data = load_config(config_path)
 
     if not data["sim"].get("render", False):
         return build_simulation(data), None
@@ -127,7 +206,13 @@ def build_simulation(data: dict) -> CellularAutomaton:
         neighborhood = NEIGHBOURHOODS.get(n_n)()
 
     geometry = Geometry(
-        size=size, axes="xyz"[: len(size)], periodicity=period, neighbourhood=neighborhood
+        size=size,
+        axes="xyz"[: len(size)],
+        periodicity=period,
+        neighbourhood=neighborhood,
+        radius=sim_data.get("radius", 1),
+        walls=sim_data.get("walls"),
+        flow_axis=sim_data.get("flow_axis"),
     )
 
     ### next create State obj
@@ -159,7 +244,7 @@ def build_simulation(data: dict) -> CellularAutomaton:
         if func_name is None:
             random_func.append(None)
         else:
-            random_func.append(resolve_random_func(func_name, init_rng))
+            random_func.append(resolve_random_func(func_name, init_rng, geometry))
 
     state = State(
         geometry=geometry,
@@ -209,6 +294,7 @@ def build_simulation(data: dict) -> CellularAutomaton:
         tracker=tracker,
         output_filename=output_filename,
         seed=seed,
+        max_runs_per_step=sim_data.get("max_runs_per_step"),
     )
     return ca_sim
 

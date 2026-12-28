@@ -6,18 +6,19 @@ from pathlib import Path
 
 import pytest
 
-from cellular_automata.config.Parser import parse_json
+from cellular_automata.config.Parser import load_config, parse_json
 from cellular_automata.Sim import CellularAutomaton
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIRS = [REPO_ROOT / "configs", REPO_ROOT / "research"]
 # configs the research scripts generate per run (git-ignored, may be stale locally)
-GENERATED_DIRS = {"screening_runs"}
+# generated per run, or archived and no longer maintained (D5, #90)
+SKIPPED_DIRS = {"screening_runs", "archive"}
 CONFIGS = sorted(
     path
     for config_dir in CONFIG_DIRS
     for path in config_dir.rglob("*.json")
-    if "configs" in path.parts and not GENERATED_DIRS & set(path.parts)
+    if "configs" in path.parts and not SKIPPED_DIRS & set(path.parts)
 )
 
 
@@ -29,7 +30,7 @@ def test_configs_were_found():
     "config_path", CONFIGS, ids=[str(p.relative_to(REPO_ROOT)) for p in CONFIGS]
 )
 def test_config_builds_simulation(config_path: Path, tmp_path: Path):
-    data = json.loads(config_path.read_text())
+    data = load_config(config_path)  # resolves "extends"
     data["sim"]["render"] = False
     # keep a config's own seed; seed the rest so the unseeded-run warning stays quiet here
     data["sim"].setdefault("seed", 0)

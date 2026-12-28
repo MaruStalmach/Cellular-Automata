@@ -380,3 +380,40 @@ def test_equal_geometries_of_the_same_size_are_accepted():
     )
 
     assert ca.state.shape == (2, 2, 2)
+
+
+# --- the run cap is a model setting (D10, #87) --------------------------------
+
+
+def _capped(**kwargs):
+    g = _geometry()
+    return CellularAutomaton(
+        g,
+        [_CountingRule(g, time_step=1000), _CountingRule(g, time_step=1)],
+        state=State(g, cell_keys=["x"]),
+        seed=0,
+        **kwargs,
+    )
+
+
+def test_default_cap_warning_says_how_to_make_it_explicit():
+    with pytest.warns(UserWarning, match="set sim.max_runs_per_step"):
+        ca = _capped()
+    assert ca.rule_exec_n_times == [1, 500]
+
+
+def test_explicit_cap_is_used_without_a_warning(recwarn):
+    ca = _capped(max_runs_per_step=40)
+
+    assert ca.rule_exec_n_times == [1, 40]
+    assert not [w for w in recwarn if "capped" in str(w.message)]
+
+
+def test_explicit_cap_above_the_ratio_runs_every_time():
+    assert _capped(max_runs_per_step=5000).rule_exec_n_times == [1, 1000]
+
+
+@pytest.mark.parametrize("cap", [0, -1, 2.5, True, "500"])
+def test_cap_must_be_a_whole_number_of_at_least_one(cap):
+    with pytest.raises(ValueError, match="max_runs_per_step"):
+        _capped(max_runs_per_step=cap)

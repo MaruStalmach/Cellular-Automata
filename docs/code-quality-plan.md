@@ -35,10 +35,10 @@ Each finding has an **ID** (e.g. `BUG-3`), a **severity**, a location, and a fix
 | 3 | [BUG-1](#bug-1) | Critical ✅ | ~~`int8` overflow in `Rule.neighborhood_count`: dense substrate gives **negative** neighbour counts~~ | Fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37) |
 | 4 | [REPRO-1](#repro-1) | Critical | Simulation rules and screening now support seeded runs; gut multiprocessing still needs independent child RNG streams | Mostly fixed in [#39](https://github.com/MaruStalmach/Cellular-Automata/pull/39), [#40](https://github.com/MaruStalmach/Cellular-Automata/pull/40), [#70](https://github.com/MaruStalmach/Cellular-Automata/pull/70) |
 | 5 | [ARCH-1](#arch-1) | High | ~~Rules are looked up through `globals()` + wildcard imports, which has no validation and hides typos~~ | Fixed in [#41](https://github.com/MaruStalmach/Cellular-Automata/pull/41), [#43](https://github.com/MaruStalmach/Cellular-Automata/pull/43), [#44](https://github.com/MaruStalmach/Cellular-Automata/pull/44) |
-| 6 | [ARCH-2](#arch-2) | High | State keys (`"biofilm"`, `"floating_bacteria"`) and the "wall" axis are still hard-coded in some rules, and gut and bioreactor rules disagree on the wall axis | Partly addressed in [#84](https://github.com/MaruStalmach/Cellular-Automata/pull/84) for `BiofilmDetachment`; D2 remains open. `"alive"` fixed in [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48) |
+| 6 | [ARCH-2](#arch-2) | High | State keys (`"biofilm"`, `"floating_bacteria"`) and the "wall" axis are still hard-coded in some rules, and gut and bioreactor rules disagree on the wall axis | Walls and flow axis fixed in [#95](https://github.com/MaruStalmach/Cellular-Automata/pull/95) (D2 decided in [#86](https://github.com/MaruStalmach/Cellular-Automata/issues/86)); hard-coded keys remain. `"alive"` fixed in [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48) |
 | 7 | [ARCH-4](#arch-4) / [RES-1](#res-1) | High | Two incompatible config formats (Parser vs `gut-experiments`), and the README documents the wrong one. `gut-experiments` no longer merges cleanly (12 conflicts) | Open |
-| 8 | [TEST-1](#test-1) | High ✅ | ~~4 tests fail because they are out of sync with the code (2 need a modelling decision)~~ | Fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36) (2 tests xfail until D1) |
-| 9 | [HYG-1](#hyg-1) | High | No `LICENSE`, so nobody else may legally use the code | Open (needs D6) |
+| 8 | [TEST-1](#test-1) | High ✅ | ~~4 tests fail because they are out of sync with the code (2 need a modelling decision)~~ | Fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36) (the 2 D1 tests were rewritten once D1 was decided in [#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)) |
+| 9 | [HYG-1](#hyg-1) | High | ~~No `LICENSE`, so nobody else may legally use the code~~ | Code licence: MIT in [#96](https://github.com/MaruStalmach/Cellular-Automata/pull/96) (D6, [#91](https://github.com/MaruStalmach/Cellular-Automata/issues/91)); data sources to be cited ([#101](https://github.com/MaruStalmach/Cellular-Automata/issues/101)) |
 | 10 | [ARCH-3](#arch-3) | High | ~~Rendering (OpenGL/GLFW) is a hard dependency of the config parser, and the renderer calls `quit()`~~ | Fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36), [#46](https://github.com/MaruStalmach/Cellular-Automata/pull/46), [#50](https://github.com/MaruStalmach/Cellular-Automata/pull/50) |
 
 **Added on 2026-11-25** (details in [section 10](#10-review-of-2026-11-25)): [BUG-12](#bug-12), where `BiofilmDetachment` re-attached cells it had just detached, and [RES-5](#res-5), where the BO surrogate wasn't scaled to the scores. BUG-12 is fixed in #83; #69 fixes the core RES-5 surrogate, Sobol and resume issues, with a candidate-search limitation still open. The later findings in section 10 are also updated through #84.
@@ -127,9 +127,9 @@ Each finding has an **ID** (e.g. `BUG-3`), a **severity**, a location, and a fix
 - **Fix:** pick one convention (`result[i] = grid[i + offset]`), implement both branches to match, and test it on both axis types.
 
 <a id="bug-3"></a>
-### BUG-3 - `MooreNeighbourhood` with `radius > 1` skips cells (Medium)
+### ~~BUG-3 - `MooreNeighbourhood` with `radius > 1` skips cells (Medium)~~
 
-> **Status:** Partly fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37): `_shift_for_offset` now pads by the offset size, so offsets > 1 work on non-periodic axes. **Open, needs D9:** `test_radius_scaling_3d` asserts that radius 2 means only cells at exactly ±2 (a dilated neighbourhood), so skipping the ±1 cells may be intended. Von Neumann behaves the same way.
+> **Status:** Fixed. Part 1 in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37): `_shift_for_offset` now pads by the offset size, so offsets > 1 work on non-periodic axes. **D9 decided ([#89](https://github.com/MaruStalmach/Cellular-Automata/issues/89)): filled.** Fixed in [#100](https://github.com/MaruStalmach/Cellular-Automata/pull/100): radius `r` takes every cell within Chebyshev (Moore) or Manhattan (von Neumann) distance `r`, `Geometry` and `sim.radius` pass it through, and radius 1 keeps the same offsets in the same order, so no run changes.
 
 - **Where:** `neighbourhoods/MooreNeighbourhood.py:12`
 - **What:** `product((-radius, 0, radius))` gives only the corners, faces and edges at exactly ±radius. For radius 2 it misses the ±1 cells. Also, `Geometry` never passes `radius`, so it is always 1 today.
@@ -147,7 +147,7 @@ Each finding has an **ID** (e.g. `BUG-3`), a **severity**, a location, and a fix
 <a id="bug-5"></a>
 ### ~~BUG-5 - Rule scheduling is undocumented and silently capped (High)~~
 
-> **Status:** Fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37). The time model is documented in the README ([#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36)). The scheduler warns when the 500 cap applies or a ratio is not whole, and float ratios are no longer floored (`10 // 0.1 == 99`). Run counts of existing configs are unchanged. **New finding (D10):** every bioreactor config with Diffusion hits the cap: Diffusion and Utilization at `dt=0.01` under an 1800 s step run 500 of 180,000 intended times (0.28%), and `full2`/`full3` (43,200 s steps) 500 of 4,320,000. See [#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87).
+> **Status:** Fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37). The time model is documented in the README ([#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36)). The scheduler warns when the 500 cap applies or a ratio is not whole, and float ratios are no longer floored (`10 // 0.1 == 99`). Run counts of existing configs are unchanged. **New finding (D10):** every bioreactor config with Diffusion hits the cap: Diffusion and Utilization at `dt=0.01` under an 1800 s step run 500 of 180,000 intended times (0.28%), and `full2`/`full3` (43,200 s steps) 500 of 4,320,000. See [#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87). **D10 decided ([#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)):** the cap is intentional; it is documented and configurable (`sim.max_runs_per_step`) in [#97](https://github.com/MaruStalmach/Cellular-Automata/pull/97).
 
 - **Where:** `Sim.py:37-52`, `Sim.py:108-117`
 - **What:**
@@ -171,7 +171,7 @@ Each finding has an **ID** (e.g. `BUG-3`), a **severity**, a location, and a fix
 <a id="bug-7"></a>
 ### BUG-7 - Diffusion mass "restoration" is non-physical and can crash (Medium)
 
-> **Status:** Partly fixed in [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48): the refill places only as many particles as there are empty slots (the rest stay pending) instead of raising, and the dead code is deleted. **Open, needs D4:** the boundary/source model itself, and the hard-coded `RESTORE_THRESHOLD`.
+> **Status:** Partly fixed in [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48): the refill places only as many particles as there are empty slots (the rest stay pending) instead of raising, and the dead code is deleted. **D4 decided ([#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)):** keep the stochastic refill; the threshold and the refill face are `Diffusion` arguments, and the boundaries are documented, in [#97](https://github.com/MaruStalmach/Cellular-Automata/pull/97).
 
 - **Where:** `rules/Diffusion.py:186-195`, `:214-231`
 - **What:**
@@ -179,13 +179,13 @@ Each finding has an **ID** (e.g. `BUG-3`), a **severity**, a location, and a fix
   - `np.random.choice(..., replace=False)` raises if fewer than 100 empty slots exist at max z.
   - `_restore_deterministic` is unused.
   - The comment at `:185` ("deal with collisions >1 values ... idk") and the commented-out block at `:162-177` show this was a stopgap.
-- **Found 2026-12-18:** on non-periodic axes, particles that walk off the grid edge vanish without being counted in `lost_particles`, so they are never refilled. See [#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87).
+- ~~**Found 2026-12-18:** on non-periodic axes, particles that walk off the grid edge vanish without being counted in `lost_particles`, so they are never refilled.~~ **Wrong (corrected 2026-12-28):** `Diffusion` turns a particle heading out of the grid around before it moves, so non-periodic edges reflect and nothing leaves through them; only collisions lose particles. A test in [#97](https://github.com/MaruStalmach/Cellular-Automata/pull/97) checks this; the correction is on [#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87).
 - **Fix:** make the boundary or source behaviour an explicit, configurable choice (reflecting walls, inflow boundary, or an `Inoculation` rule). Guard against too few empty cells. Delete the dead code.
 
 <a id="bug-8"></a>
 ### BUG-8 - `AntibioticEffect` has hidden constants and odd maths (Medium)
 
-> **Status:** Mostly fixed in [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48): float64 probabilities, the time scale is `time_step / reference_time_step` (not floored), the wall and neighbourhood constants come from the geometry, `effectiveness` scales the probability explicitly, the dosing end is no longer stored lazily, and arguments are validated. float16 had stored `base_prob` 1.041e-6 as 1.013e-6, so 13 bioreactor configs now kill ~2.7% more per dosed step. Still open: the wall axis comes from [ARCH-2](#arch-2) (D2), and the `dose_start`/`dose_end` rename. `required_keys` is declared in [#49](https://github.com/MaruStalmach/Cellular-Automata/pull/49).
+> **Status:** Mostly fixed in [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48): float64 probabilities, the time scale is `time_step / reference_time_step` (not floored), the wall and neighbourhood constants come from the geometry, `effectiveness` scales the probability explicitly, the dosing end is no longer stored lazily, and arguments are validated. float16 had stored `base_prob` 1.041e-6 as 1.013e-6, so 13 bioreactor configs now kill ~2.7% more per dosed step. The wall faces come from `sim.walls` or the rule's `walls` since [#95](https://github.com/MaruStalmach/Cellular-Automata/pull/95) (D2). Still open: the `dose_start`/`dose_end` rename. `required_keys` is declared in [#49](https://github.com/MaruStalmach/Cellular-Automata/pull/49).
 
 - **Where:** `rules/AntibioticEffect.py:6`, `:18`, `:32-36`, `:40-41`
 - **What:**
@@ -282,7 +282,7 @@ Each finding has an **ID** (e.g. `BUG-3`), a **severity**, a location, and a fix
 <a id="arch-2"></a>
 ### ARCH-2 - Hard-coded state keys and inconsistent "wall" axis (High)
 
-> **Status:** Partly addressed in [#84](https://github.com/MaruStalmach/Cellular-Automata/pull/84): `BiofilmDetachment` now accepts configurable wall faces (default `y-`). Other rules and the gut seeding still use their own hard-coded axes/keys; D2 and the remaining ARCH-2 work are open.
+> **Status:** Walls and flow axis fixed in [#95](https://github.com/MaruStalmach/Cellular-Automata/pull/95), after D2 was decided in [#86](https://github.com/MaruStalmach/Cellular-Automata/issues/86): `sim.walls` and `sim.flow_axis` live on `Geometry`, every wall or flow rule and `random_seeds` read them, and each accepts its own `walls` / `flow_axis` to override them. Without them each rule keeps its old default, so existing configs give identical results. [#84](https://github.com/MaruStalmach/Cellular-Automata/pull/84) had already made `BiofilmDetachment` configurable. **Still open:** the hard-coded keys (`"biofilm"`, `"floating_bacteria"` in `BiofilmDetachment` and `SpeciesInteraction`), and the gut seeding in [#42](https://github.com/MaruStalmach/Cellular-Automata/pull/42), which should read `sim.walls`.
 
 - **What:** rules assume key names and geometry instead of taking them as parameters, and different rules disagree on which axis is the wall.
 
@@ -297,7 +297,7 @@ Each finding has an **ID** (e.g. `BUG-3`), a **severity**, a location, and a fix
 | `util.random_seeds` | 3D only, seeds at z = 0 | **z** |
 | `gut-experiments` `seed_biofilm` | - | **z** |
 
-Wall selection is configurable for `BiofilmDetachment`, but the other listed rules and gut seeding still use their own axes; their conventions have not been unified.
+The wall and flow columns describe the code before [#95](https://github.com/MaruStalmach/Cellular-Automata/pull/95); every one of them now reads `sim.walls` / `sim.flow_axis` (or its own argument), with the old value as the default.
 
 - **Fix:** add `wall_axis` and `wall_side` (and optionally `flow_axis`) to `Geometry`, set in the config. Every rule that needs a wall reads them from there. All key names become constructor parameters with today's names as defaults, so existing configs keep working.
 
@@ -329,11 +329,11 @@ Wall selection is configurable for `BiofilmDetachment`, but the other listed rul
   - **Format B** (`gut-experiments/experiments/mc_config.json`): snake_case rule names, `"params"`, per-rule `"time_step"`, `"additional_keys"`, `"abundances"`, `"mc_search"`. It is built by a separate `build_rules` that injects `geometry/time_step/species_keys/interactions` by reflection.
   - ~~The README's "Example configuration" documents **format B**, so it doesn't work with `CA_sim.py`.~~ Fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36).
   - The Parser also accepts aliases (`neighbourhood`/`neighborhood`, `name`/`type`, `save_as`/`filename`).
-  - `research/bioreactor/configs/` has 23 configs of about 290 lines that differ by 24-280 lines each (`full2`…`full18`, `bo`, `screen*`, `*antib*`). Changes have to be copied by hand.
+  - ~~`research/bioreactor/configs/` has 23 configs of about 290 lines that differ by 24-280 lines each (`full2`…`full18`, `bo`, `screen*`, `*antib*`). Changes have to be copied by hand.~~ D5 decided in [#90](https://github.com/MaruStalmach/Cellular-Automata/issues/90): since [#98](https://github.com/MaruStalmach/Cellular-Automata/pull/98), 14 old `fullN` configs are archived and 6 configs extend `research/bioreactor/configs/base.json` (55-111 lines each).
 - **Fix:**
   - Define one schema (a `dataclass` or `pydantic` model) for format A, validate on load, and drop the aliases.
   - Port format B's useful ideas into it: a per-rule `time_step`, an optional `initial_conditions` / `abundances` block, an optional `experiment` block for MC/BO settings.
-  - Support `"extends": "base.json"` + overrides so `fullN` configs become small diffs.
+  - ~~Support `"extends": "base.json"` + overrides so `fullN` configs become small diffs.~~ Done in [#98](https://github.com/MaruStalmach/Cellular-Automata/pull/98) (`load_config`).
   - ~~Fix the README example.~~ Done in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36).
 
 <a id="arch-5"></a>
@@ -394,7 +394,7 @@ Wall selection is configurable for `BiofilmDetachment`, but the other listed rul
 <a id="test-1"></a>
 ### ~~TEST-1 - 4 failing tests are out of sync with the code (High ✅)~~
 
-> **Status:** Fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36). The two `SpeciesInteraction` tests are a non-strict `xfail` until D1: they are unseeded and sometimes pass by chance.
+> **Status:** Fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36). The two `SpeciesInteraction` tests were a non-strict `xfail` until D1. D1 was decided in [#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88) (keep the code); they were rewritten to check the per-neighbour kill rate, spawning into empty cells only, and a full grid staying full.
 
 All four fail identically on `main` and `bioreactor`; this branch didn't cause them.
 
@@ -402,13 +402,13 @@ All four fail identically on `main` and `bioreactor`; this branch didn't cause t
 |---|---|---|
 | `test_sim.py::test_gol_correctness` | `GameOfLife3D(g, 2, 3, 3, 3)` predates `time_step`, so args shift (`time_step=2, eb=3`) | Fix the test: `GameOfLife3D(g, time_step=1, eb=2, eh=3, fb=3, fh=3)` |
 | `test_sim.py::test_bacteria_growth_consumes_only_one_substrate_particle_per_cell` | Growth no longer consumes substrate; that moved to `Utilization` (branch `split_growth_utilization`) | Rewrite as a `Utilization` test |
-| `test_species_interaction_rule.py::test_destructive_interaction` | Test expects coeff −1 to *guarantee* a kill; code uses `|coeff| × n_neighbours / 8` (one neighbour gives 12.5%) | **Decision D1** |
-| `test_species_interaction_rule.py::test_symbiotic_interaction` | Test expects B to *overwrite* A's cell; code only spawns into empty cells | **Decision D1** |
+| `test_species_interaction_rule.py::test_destructive_interaction` | Test expects coeff −1 to *guarantee* a kill; code uses `|coeff| × n_neighbours / 8` (one neighbour gives 12.5%) | **D1: keep the code**; test rewritten ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)) |
+| `test_species_interaction_rule.py::test_symbiotic_interaction` | Test expects B to *overwrite* A's cell; code only spawns into empty cells | **D1: keep the code**; test rewritten ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)) |
 
 <a id="test-2"></a>
 ### TEST-2 - Large coverage gaps (High)
 
-> **Status:** Partly fixed. [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36): every config builds, every example imports and builds, parser renderer and neighbourhood handling, the README config. [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37): the scheduler, `BioreactorBiofilmDetachment`, the tracker key/path handling, and regression tests for BUG-1, BUG-2 and BUG-6. [#39](https://github.com/MaruStalmach/Cellular-Automata/pull/39)/[#40](https://github.com/MaruStalmach/Cellular-Automata/pull/40): seeded runs are reproducible and every rule draws from its own generator. [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48): `AntibioticEffect`, the Diffusion refill, `GameOfLife3D` keys, parser and `State` regressions. [#49](https://github.com/MaruStalmach/Cellular-Automata/pull/49): every rule's declared keys equal the keys it uses, and argument validation. [#50](https://github.com/MaruStalmach/Cellular-Automata/pull/50): shader errors with fake OpenGL. [#51](https://github.com/MaruStalmach/Cellular-Automata/pull/51): the initialiser contract and step context. [#53](https://github.com/MaruStalmach/Cellular-Automata/pull/53): behaviour and invariant tests for `BacteriaGrowth`, `Utilization`, `Diffusion`, `GutDrift`, `BiofilmDetachment` and `BacteriaDecay` (particles accounted for, no double occupancy, nothing created from nothing, forced outcomes at probabilities 0 and 1), checked by breaking the code by hand. Still open: `SpeciesInteraction` (after D1), `CreateBiofilm` beyond its current test, and `Inoculation`. The gaps found on 2026-11-25 are listed in [TEST-4](#test-4).
+> **Status:** Partly fixed. [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36): every config builds, every example imports and builds, parser renderer and neighbourhood handling, the README config. [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37): the scheduler, `BioreactorBiofilmDetachment`, the tracker key/path handling, and regression tests for BUG-1, BUG-2 and BUG-6. [#39](https://github.com/MaruStalmach/Cellular-Automata/pull/39)/[#40](https://github.com/MaruStalmach/Cellular-Automata/pull/40): seeded runs are reproducible and every rule draws from its own generator. [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48): `AntibioticEffect`, the Diffusion refill, `GameOfLife3D` keys, parser and `State` regressions. [#49](https://github.com/MaruStalmach/Cellular-Automata/pull/49): every rule's declared keys equal the keys it uses, and argument validation. [#50](https://github.com/MaruStalmach/Cellular-Automata/pull/50): shader errors with fake OpenGL. [#51](https://github.com/MaruStalmach/Cellular-Automata/pull/51): the initialiser contract and step context. [#53](https://github.com/MaruStalmach/Cellular-Automata/pull/53): behaviour and invariant tests for `BacteriaGrowth`, `Utilization`, `Diffusion`, `GutDrift`, `BiofilmDetachment` and `BacteriaDecay` (particles accounted for, no double occupancy, nothing created from nothing, forced outcomes at probabilities 0 and 1), checked by breaking the code by hand. D1 is decided and `SpeciesInteraction` has behaviour tests ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)). Still open: `CreateBiofilm` beyond its current test, and `Inoculation`. The gaps found on 2026-11-25 are listed in [TEST-4](#test-4).
 
 There are 28 test functions. **No tests** exist for:
 - rules: `Diffusion`, `Utilization`, `BacteriaDecay`, `AntibioticEffect`, `GutDrift`, `BiofilmDetachment`, `BioreactorBiofilmDetachment`, `Inoculation`
@@ -431,7 +431,7 @@ There are 28 test functions. **No tests** exist for:
 <a id="test-3"></a>
 ### ~~TEST-3 - Tests rely on monkeypatching the global RNG (Medium)~~
 
-> **Status:** Fixed in [#40](https://github.com/MaruStalmach/Cellular-Automata/pull/40). Tests inject a generator. The two D1 xfails are seeded and `strict=True`.
+> **Status:** Fixed in [#40](https://github.com/MaruStalmach/Cellular-Automata/pull/40). Tests inject a generator. The two D1 xfails were seeded and `strict=True` until D1 was decided ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)).
 
 - **Where:** `test_sim.py:170-182`; `test_species_interaction_rule.py` uses `np.random.seed(42)`
 - **What:** patching `np.random.random` with call counting (`if self.calls == 3`) breaks whenever a rule's internal order of random calls changes.
@@ -523,7 +523,7 @@ The commit message "first iteration of tests" is misleading: that commit adds no
 
 **What to fix:**
 - RNG under `fork` ([REPRO-1](#repro-1))
-- wall axis: `seed_biofilm` uses z while `BiofilmDetachment` uses y ([ARCH-2](#arch-2))
+- wall axis: `seed_biofilm` uses z while `BiofilmDetachment` uses y ([ARCH-2](#arch-2)). Since [#95](https://github.com/MaruStalmach/Cellular-Automata/pull/95) the gut seeding should read `sim.walls`
 - `build_species_grid` assigns the rounding remainder to the largest species (fine, but document it)
 - `output.json` is archived on the `results` branch (`gut/mc-search/`), so it isn't ported. The checkpoint (`best_coeffs_checkpoint.json`, written to the CWD today) should be written to `research/gut/results/`, which is git-ignored
 
@@ -548,7 +548,7 @@ The commit message "first iteration of tests" is misleading: that commit adds no
   - It uses the global RNG ([REPRO-1](#repro-1)).
   - It assumes single-layer species (`spawn_mask.reshape(state[sp].shape)` fails for layered keys).
   - It has no tests.
-  - Like the symbiotic spawn in `SpeciesInteraction`, it can only place into empty cells. `check_occupancy.py` exists because the grid saturates and both spawn mechanisms then "freeze". That is a modelling issue: there is no turnover once the grid is full. It feeds into **D1** and the new **D7**.
+  - Like the symbiotic spawn in `SpeciesInteraction`, it can only place into empty cells. `check_occupancy.py` exists because the grid saturates and both spawn mechanisms then "freeze". That is a modelling issue: there is no turnover once the grid is full. **D1** and **D7** were decided in [#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88): spawning into empty cells only is intended, and a full grid is meant to stay full.
 - **Fix:** port to `src/cellular_automata/rules/`, register it, add `rng`, tests (empty-only placement, no double occupancy, probability 0 never spawns, seeded determinism), and an example config.
 
 <a id="res-4"></a>
@@ -571,7 +571,7 @@ The commit message "first iteration of tests" is misleading: that commit adds no
   - Commit `experiment.py` (or have it produce its output through `StateTracker`).
   - Add one `analysis` module that turns tracker output into an abundance table (`step, time, <species…>, occupied_cells, total_cells`) and one metric module (RMSE/MSE per species and over time), used by both studies.
   - Keep a species-name mapping file per dataset in `research/<study>/data/`.
-  - Document where `dynamo_data` comes from and its licence (**D6**). Fetch it with a script rather than committing it.
+  - Document where `dynamo_data` comes from and its licence (**D6**: keep the data and cite sources; collected in [#101](https://github.com/MaruStalmach/Cellular-Automata/issues/101)). Fetch it with a script rather than committing it.
   - Drop `allow_pickle`.
   - Write outputs to `research/gut/results/` (git-ignored), and archive the ones worth keeping on the `results` branch ([HYG-5](#hyg-5)).
 
@@ -580,7 +580,9 @@ The commit message "first iteration of tests" is misleading: that commit adds no
 ## 9. Project hygiene
 
 <a id="hyg-1"></a>
-### HYG-1 - No LICENSE (High)
+### ~~HYG-1 - No LICENSE (High)~~
+
+> **Status:** The code is MIT-licensed in [#96](https://github.com/MaruStalmach/Cellular-Automata/pull/96): D6 was answered A (MIT) in [#91](https://github.com/MaruStalmach/Cellular-Automata/issues/91). The data in `research/` comes from external sources, so the licence doesn't cover it; the decision is to keep it and cite its sources, which are being collected in [#101](https://github.com/MaruStalmach/Cellular-Automata/issues/101).
 
 Without a licence nobody else may legally use, modify or redistribute the code. Add `LICENSE` (MIT or BSD-3 are common for research code; check AGH/co-author requirements) and `license` in `pyproject.toml`. Also check that the OTU/ASV data in `research/bioreactor/data/` may be redistributed, and cite its source in the study README.
 
@@ -799,16 +801,16 @@ These are modelling or product choices, not code questions. Each has a GitHub is
 
 | ID | Question | Options |
 |---|---|---|
-| **D1** ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)) | `SpeciesInteraction` semantics: should a negative coefficient be a per-neighbour kill probability (current: `|c| · n/8`) or a guaranteed kill at `|c| = 1`? Can a symbiotic spawn overwrite an occupied cell? | Keep the code and update the tests, *or* change the model and keep the tests |
-| **D2** ([#86](https://github.com/MaruStalmach/Cellular-Automata/issues/86)) | What is the wall convention across rules? [#84](https://github.com/MaruStalmach/Cellular-Automata/pull/84) adds configurable walls to `BiofilmDetachment` (default `y-`); `AntibioticEffect` and `random_seeds` still assume `z = 0` | Pick one convention per study and make it consistent/configurable across rules |
-| **D3** ([#86](https://github.com/MaruStalmach/Cellular-Automata/issues/86)) | Should the two `BiofilmDetachment` rules be merged now that the keys and axis are parameters? | One rule with `floating_key=None` (just remove) and `attachment_probability=0`, *or* keep two |
-| **D4** ([#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)) | Diffusion boundary: what should happen to particles lost in collisions? | Reflecting walls + exact conservation, explicit inflow boundary, or keep the stochastic refill (documented) |
-| **D5** ([#90](https://github.com/MaruStalmach/Cellular-Automata/issues/90)) | Do the old `fullN` configs need to stay runnable, or are they an archive of past runs? | Archive (freeze + README), *or* migrate to `extends` + overrides |
-| **D6** ([#91](https://github.com/MaruStalmach/Cellular-Automata/issues/91)) | Licence choice and data redistribution rights ([HYG-1](#hyg-1)), including the external `dynamo_data` reference set ([RES-4](#res-4)) | - |
-| **D7** ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)) | Grid saturation in the gut model: once every cell is occupied, `SpontaneousSpawn` and the symbiotic spawn can't place anything and the community freezes ([RES-3](#res-3)). Is that intended? | Add turnover (death/decay or washout via `GutDrift`) so cells free up, allow displacement/overwrite (ties to D1), or cap density below 1 |
+| **D1** ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)) | `SpeciesInteraction` semantics: should a negative coefficient be a per-neighbour kill probability (current: `|c| · n/8`) or a guaranteed kill at `|c| = 1`? Can a symbiotic spawn overwrite an occupied cell? | ~~Keep the code and update the tests, *or* change the model and keep the tests~~ **Decided 2026-12-21 ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)): keep the code.** Kill probability is `|c| · (A neighbours) / (neighbourhood size)`; spawns go only into empty cells next to both species; coefficients are directional. The tests now check this |
+| **D2** ([#86](https://github.com/MaruStalmach/Cellular-Automata/issues/86)) | What is the wall convention across rules? [#84](https://github.com/MaruStalmach/Cellular-Automata/pull/84) adds configurable walls to `BiofilmDetachment` (default `y-`); `AntibioticEffect` and `random_seeds` still assume `z = 0` | ~~Pick one convention per study and make it consistent/configurable across rules~~ **Decided ([#86](https://github.com/MaruStalmach/Cellular-Automata/issues/86)): option A.** `Geometry` holds `walls` and `flow_axis` (set in `sim`), every rule reads them, and a rule can override them with its own argument. Done in [#95](https://github.com/MaruStalmach/Cellular-Automata/pull/95) |
+| **D3** ([#86](https://github.com/MaruStalmach/Cellular-Automata/issues/86)) | Should the two `BiofilmDetachment` rules be merged now that the keys and axis are parameters? | ~~One rule with `floating_key=None` (just remove) and `attachment_probability=0`, *or* keep two~~ **Decided ([#86](https://github.com/MaruStalmach/Cellular-Automata/issues/86)): keep two.** They are different models (normalised vs raw distance, sandwich protection, floating vs removed); both docstrings say so |
+| **D4** ([#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)) | Diffusion boundary: what should happen to particles lost in collisions? | ~~Reflecting walls + exact conservation, explicit inflow boundary, or keep the stochastic refill (documented)~~ **Decided ([#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)): keep the stochastic refill, documented.** Edges reflect (they always have); collision losses are refilled in batches. `restore_threshold` and `restore_face` are now `Diffusion` arguments (defaults 100 and `"z+"`), in [#97](https://github.com/MaruStalmach/Cellular-Automata/pull/97) |
+| **D5** ([#90](https://github.com/MaruStalmach/Cellular-Automata/issues/90)) | Do the old `fullN` configs need to stay runnable, or are they an archive of past runs? | ~~Archive (freeze + README), *or* migrate to `extends` + overrides~~ **Decided ([#90](https://github.com/MaruStalmach/Cellular-Automata/issues/90)): both.** Old `fullN` configs are archived in `configs/archive/`; the configs that stay extend `base.json`, in [#98](https://github.com/MaruStalmach/Cellular-Automata/pull/98) |
+| **D6** ([#91](https://github.com/MaruStalmach/Cellular-Automata/issues/91)) | Licence choice and data redistribution rights ([HYG-1](#hyg-1)), including the external `dynamo_data` reference set ([RES-4](#res-4)) | **Decided ([#91](https://github.com/MaruStalmach/Cellular-Automata/issues/91)): MIT for the code**, done in [#96](https://github.com/MaruStalmach/Cellular-Automata/pull/96). The data stays in the repo with its sources cited ([#101](https://github.com/MaruStalmach/Cellular-Automata/issues/101)) |
+| **D7** ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)) | Grid saturation in the gut model: once every cell is occupied, `SpontaneousSpawn` and the symbiotic spawn can't place anything and the community freezes ([RES-3](#res-3)). Is that intended? | ~~Add turnover, allow displacement, or cap density~~ **Decided 2026-12-21 ([#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)): intended.** A full grid is a steady state; only deaths, detachment and drift change it. Watch for early saturation when calibrating |
 | **D8** ([#92](https://github.com/MaruStalmach/Cellular-Automata/issues/92)) | Where is the `experiment.py` that produces `ratios.csv` for the gut runs, and which species naming is canonical for the gut dataset? ([RES-4](#res-4)) | Commit it as `research/gut/scripts/`; choose one name mapping |
-| **D9** ([#89](https://github.com/MaruStalmach/Cellular-Automata/issues/89)) | Neighbourhood `radius`: should radius *r* include every cell within *r* (filled), or only cells at exactly ±*r* (dilated, which `test_radius_scaling_3d` asserts today)? ([BUG-3](#bug-3)) | Filled (change the generators and the test), *or* dilated (document it, rename to `dilation`) |
-| **D10** ([#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)) | Every bioreactor config caps Diffusion/Utilization at 500 of 180,000 runs per step ([BUG-5](#bug-5)). Is the model calibrated around this? | Keep the cap and document it as an effective diffusion rate, raise `dt` for diffusion, or make the cap configurable |
+| **D9** ([#89](https://github.com/MaruStalmach/Cellular-Automata/issues/89)) | Neighbourhood `radius`: should radius *r* include every cell within *r* (filled), or only cells at exactly ±*r* (dilated, which `test_radius_scaling_3d` asserts today)? ([BUG-3](#bug-3)) | ~~Filled (change the generators and the test), *or* dilated (document it, rename to `dilation`)~~ **Decided ([#89](https://github.com/MaruStalmach/Cellular-Automata/issues/89)): filled**, done in [#100](https://github.com/MaruStalmach/Cellular-Automata/pull/100) |
+| **D10** ([#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)) | Every bioreactor config caps Diffusion/Utilization at 500 of 180,000 runs per step ([BUG-5](#bug-5)). Is the model calibrated around this? | ~~Keep the cap and document it as an effective diffusion rate, raise `dt` for diffusion, or make the cap configurable~~ **Decided ([#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)): keep the cap, on purpose** (more runs change the result little). Documented, and configurable as `sim.max_runs_per_step` (default 500; an explicit value silences the warning) in [#97](https://github.com/MaruStalmach/Cellular-Automata/pull/97) |
 
 ---
 
@@ -818,7 +820,7 @@ Each step is meant to be **one small PR** that keeps tests green. Steps within a
 
 ### Phase 0 - Safety net (do first)
 
-1. **Licence + CI skeleton.** Add `LICENSE`, `[tool.ruff]`, and a GitHub Actions workflow running `ruff` (non-blocking at first) and `pytest`. *Done when:* CI runs on PRs. *Status: CI fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36); the licence is open (D6).*
+1. **Licence + CI skeleton.** Add `LICENSE`, `[tool.ruff]`, and a GitHub Actions workflow running `ruff` (non-blocking at first) and `pytest`. *Done when:* CI runs on PRs. *Status: CI fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36); the code licence is MIT since [#96](https://github.com/MaruStalmach/Cellular-Automata/pull/96) (D6); data sources are collected in [#101](https://github.com/MaruStalmach/Cellular-Automata/issues/101).*
 2. **Fix the stale tests.** Fix `test_gol_correctness` and rewrite the growth test as a `Utilization` test. Mark the two `SpeciesInteraction` tests `xfail(reason="D1")` until D1 is decided. *Done when:* CI is green. *Status: fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36).*
 3. **Config and example smoke tests.** Parametrised tests that `parse_json` every config (render forced off) and import every example. They will fail first, then pass after Phase 1. *Done when:* the tests exist and failures are listed. *Status: fixed in [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36).*
 
@@ -831,9 +833,9 @@ Each step is meant to be **one small PR** that keeps tests green. Steps within a
 
 ### Phase 2 - Correctness and reproducibility
 
-8. **[BUG-1](#bug-1):** `int32` neighbour counts + regression test. *Status: fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37). No comparison run: all earlier results are treated as invalid and will be redone after REPRO-1 and D10.*
+8. **[BUG-1](#bug-1):** `int32` neighbour counts + regression test. *Status: fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37). No comparison run: all earlier results are treated as invalid and will be redone after REPRO-1 and D10 (decided in [#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87): the cap stays).*
 9. **[REPRO-1](#repro-1):** `sim.seed` in the config, a `Generator` in `CellularAutomaton`, `rule.rng` in every rule, and tests switched to an injected rng ([TEST-3](#test-3)). *Done when:* two runs with the same seed produce identical tracker output (tiny grid test). *Status: core seeding fixed in [#39](https://github.com/MaruStalmach/Cellular-Automata/pull/39) and [#40](https://github.com/MaruStalmach/Cellular-Automata/pull/40); screening seeding fixed in [#70](https://github.com/MaruStalmach/Cellular-Automata/pull/70), and BO noise variance is fitted in [#69](https://github.com/MaruStalmach/Cellular-Automata/pull/69). Independent gut-search `SeedSequence.spawn` streams (step 21) remain.*
-10. **[BUG-2](#bug-2), [BUG-3](#bug-3), [BUG-6](#bug-6):** shift convention, Moore radius, bioreactor detachment keys, each with a test. *Status: BUG-2 and BUG-6 fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37); BUG-3 partly fixed (needs D9).*
+10. **[BUG-2](#bug-2), [BUG-3](#bug-3), [BUG-6](#bug-6):** shift convention, Moore radius, bioreactor detachment keys, each with a test. *Status: BUG-2 and BUG-6 fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37); BUG-3 fixed in [#100](https://github.com/MaruStalmach/Cellular-Automata/pull/100) after D9 was decided ([#89](https://github.com/MaruStalmach/Cellular-Automata/issues/89)).*
 11. **[BUG-4](#bug-4) / [BUG-5](#bug-5):** remove the cell-wise path; abstract `apply_state`; warn when the 500 cap is hit; validate `dt` ratios. *Status: fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37).*
 12. **[BUG-10](#bug-10):** tracker records only the selected keys; `record_every`; save on interrupt; symmetric paths. *Status: fixed in [#37](https://github.com/MaruStalmach/Cellular-Automata/pull/37); `record_every` in [#54](https://github.com/MaruStalmach/Cellular-Automata/pull/54). Step done.*
 
@@ -850,16 +852,16 @@ These are numbered after the existing steps so earlier references stay valid. No
 33. **Small items:** [BUG-18](#bug-18) GIF duration, [HYG-6](#hyg-6) unused code and dependencies, and the rest of [TEST-4](#test-4) (scheduler order, seeded fixtures, the `_layer_count` docstring). *Status: done in [#78](https://github.com/MaruStalmach/Cellular-Automata/pull/78), [#77](https://github.com/MaruStalmach/Cellular-Automata/pull/77) and [#80](https://github.com/MaruStalmach/Cellular-Automata/pull/80).*
 34. **[HYG-7](#hyg-7):** split `Renderer.py`. *Status: done in [#81](https://github.com/MaruStalmach/Cellular-Automata/pull/81); validated with mocked GL/GLFW, not a real window.*
 
-Process for these PRs ([PROC-1](#proc-1)): one topic per PR, and update this plan once per landing rather than in every PR.
+Process for these PRs ([PROC-1](#proc-1)): one topic per PR, and each PR updates this plan for what it changes. PRs that change neighbouring lines of the plan (such as rows of the decisions table) are chained in merge order, each containing the previous one.
 
 ### Phase 3 - Architecture for extensibility (unblocks gut work)
 
 13. **[ARCH-1](#arch-1): registry.** `@register_rule` plus registries for neighbourhoods, trackers, callbacks and init functions; remove wildcard imports and `globals()` lookups. *Done when:* adding a rule needs only a new file, and `ruff` F403/F405 is zero. *Status: rules and neighbourhoods in [#41](https://github.com/MaruStalmach/Cellular-Automata/pull/41), so a new rule needs only a new file; trackers, callbacks, initialisers and dtypes in [#43](https://github.com/MaruStalmach/Cellular-Automata/pull/43). F403/F405 is zero after [#44](https://github.com/MaruStalmach/Cellular-Automata/pull/44). Step done.*
 14. **[ARCH-3](#arch-3): decouple rendering.** `build_simulation` vs `build_renderer`; lazy GL import; `render` optional extra. *Done when:* `pytest` passes in an environment without `glfw`/`pyopengl`. *Status: done in [#46](https://github.com/MaruStalmach/Cellular-Automata/pull/46); CI runs the tests that way. Shader errors raise since [#50](https://github.com/MaruStalmach/Cellular-Automata/pull/50). Step done.*
-15. **[ARCH-2](#arch-2): geometry wall/flow axis + parameterised keys** (after **D2**). Update `BiofilmDetachment`, `BioreactorBiofilmDetachment`, `GutDrift`, `AntibioticEffect`, `SpeciesInteraction`, `GameOfLife3D`, `random_seeds`. *Status: [#84](https://github.com/MaruStalmach/Cellular-Automata/pull/84) makes `BiofilmDetachment` wall faces configurable; other rule axes and hard-coded keys remain, so the step is still open.* Then decide **D3**.
+15. **[ARCH-2](#arch-2): geometry wall/flow axis + parameterised keys** (after **D2**). Update `BiofilmDetachment`, `BioreactorBiofilmDetachment`, `GutDrift`, `AntibioticEffect`, `SpeciesInteraction`, `GameOfLife3D`, `random_seeds`. *Status: walls and flow axis done in [#95](https://github.com/MaruStalmach/Cellular-Automata/pull/95) (D2 = A, D3 = keep two rules, both decided in [#86](https://github.com/MaruStalmach/Cellular-Automata/issues/86)); the hard-coded keys remain, so the step is still partly open.*
 16. **[ARCH-6](#arch-6): rule interface cleanup.** Consistent parameter names, `required_keys` everywhere, `ValueError` instead of `assert`, docstrings with units. Add a rule-authoring guide in the README. *Status: `required_keys`, key validation and `ValueError` in [#49](https://github.com/MaruStalmach/Cellular-Automata/pull/49); names, docstrings, the guide and the `Inoculation` window remain.*
 17. **[ARCH-5](#arch-5): State cleanup.** Explicit initialisers, a `ctx` argument replacing `state.sim`, a fixed `copy()`. *Status: done in [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48) and [#51](https://github.com/MaruStalmach/Cellular-Automata/pull/51); the `data` copy and the layer-axis question remain as later polish.*
-18. **[ARCH-4](#arch-4): config schema.** Dataclass/pydantic model, validation errors, `extends` support; migrate configs (after **D5**).
+18. **[ARCH-4](#arch-4): config schema.** Dataclass/pydantic model, validation errors, `extends` support; migrate configs (after **D5**). *Status: D5 decided ([#90](https://github.com/MaruStalmach/Cellular-Automata/issues/90)); `extends` and the config migration are in [#98](https://github.com/MaruStalmach/Cellular-Automata/pull/98). The schema and validation remain.*
 
 ### Phase 4 - Bring in `gut-experiments`
 
@@ -873,13 +875,13 @@ Process for these PRs ([PROC-1](#proc-1)): one topic per PR, and update this pla
     Rewrite imports to `cellular_automata.` and keep the restructure version of every shared file. Commit `experiment.py` (**D8**). *Status: the current gut simulation/data port is in open PR [#42](https://github.com/MaruStalmach/Cellular-Automata/pull/42), not merged; the PR still lists D6 and D8 plus modelling points as open.* *Done when:* the branch can be deleted with nothing lost.
 20. **`SpontaneousSpawn` in the library** ([RES-3](#res-3)): register it, add the injected `rng`, declare `required_keys`, give `apply_state` the `ctx` parameter ([#51](https://github.com/MaruStalmach/Cellular-Automata/pull/51)), tests and an example gut config. Fix `CA_neighbourhoods.py` with the other examples.
 21. **Gut search on the shared stack:** rewrite `data_preparation.py` → `mc_search.py` on the registry + unified config. Fix the RNG under multiprocessing with `SeedSequence.spawn`. Move `build_species_grid` into the library as an initialiser.
-22. **Shared analysis + metrics** ([RES-2](#res-2---bioreactor-scripts-medium), [RES-4](#res-4)): one tracker → abundance-table function, one metrics module (RMSE/MSE per species and over time, explicit step→time mapping from the config `dt`), and per-dataset species-name mapping files. Port `check_occupancy`, `compare_to_reference` and `print_ratios` onto it, and the bioreactor `screening.py` / `bayesian_optimization.py` too. Decide **D7** before calibrating against `dynamo_data`.
+22. **Shared analysis + metrics** ([RES-2](#res-2---bioreactor-scripts-medium), [RES-4](#res-4)): one tracker → abundance-table function, one metrics module (RMSE/MSE per species and over time, explicit step→time mapping from the config `dt`), and per-dataset species-name mapping files. Port `check_occupancy`, `compare_to_reference` and `print_ratios` onto it, and the bioreactor `screening.py` / `bayesian_optimization.py` too. **D7** is decided (a full grid stays full, [#88](https://github.com/MaruStalmach/Cellular-Automata/issues/88)); check for early saturation when calibrating against `dynamo_data`.
 
 ### Phase 5 - Naming, performance, polish
 
 23. **[HYG-3](#hyg-3---naming--layout-medium):** snake_case modules, public `__init__` exports, a `ca-sim` CLI entry point. One breaking release; note it in a CHANGELOG.
 24. **[PERF-1](#perf-1):** vectorise `BacteriaGrowth` / `Utilization` conflict resolution; profile before and after with `tools/profiling`. *Status: done in [#61](https://github.com/MaruStalmach/Cellular-Automata/pull/61) (micro-benchmarks instead of full-run profiling).*
-25. **[PERF-2](#perf-2---smaller-items), [BUG-7](#bug-7), [BUG-8](#bug-8)** (after **D4**): Diffusion buffers and boundary model; antibiotic maths and constants. *Status: Diffusion buffers done in [#57](https://github.com/MaruStalmach/Cellular-Automata/pull/57), renderer uploads in [#62](https://github.com/MaruStalmach/Cellular-Automata/pull/62). everything that needs no decision is in [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48); the boundary model (D4) and the wall axis (D2) remain.*
+25. **[PERF-2](#perf-2---smaller-items), [BUG-7](#bug-7), [BUG-8](#bug-8)** (after **D4**): Diffusion buffers and boundary model; antibiotic maths and constants. *Status: D4 decided ([#87](https://github.com/MaruStalmach/Cellular-Automata/issues/87)): the refill stays, configurable and documented in [#97](https://github.com/MaruStalmach/Cellular-Automata/pull/97). Diffusion buffers done in [#57](https://github.com/MaruStalmach/Cellular-Automata/pull/57), renderer uploads in [#62](https://github.com/MaruStalmach/Cellular-Automata/pull/62). everything that needs no decision is in [#48](https://github.com/MaruStalmach/Cellular-Automata/pull/48); the wall faces are configurable since [#95](https://github.com/MaruStalmach/Cellular-Automata/pull/95); the boundary model (D4) remains.*
 26. **[HYG-4](#hyg-4---logging-typing-docs-low)** and the dead-code table in [section 6](#6-duplication--dead-code-medium): logging, type hints, `mypy`, make `ruff` blocking in CI. *Status: `ruff` has been blocking since [#36](https://github.com/MaruStalmach/Cellular-Automata/pull/36); the section 6 table is done in [#54](https://github.com/MaruStalmach/Cellular-Automata/pull/54) except the gut `sys.path` hack, `BASE_INTERACTIONS` in `screening.py` (fixed in [#60](https://github.com/MaruStalmach/Cellular-Automata/pull/60)) and the redundant `Utilization` check (fixed in [#58](https://github.com/MaruStalmach/Cellular-Automata/pull/58)); logging and error propagation in [#55](https://github.com/MaruStalmach/Cellular-Automata/pull/55). `mypy` runs in CI since [#64](https://github.com/MaruStalmach/Cellular-Automata/pull/64) and covers tests, examples, research scripts and tools since [#79](https://github.com/MaruStalmach/Cellular-Automata/pull/79); stricter typing remains.*
 
 ### Suggested branch / PR sequence
@@ -920,6 +922,6 @@ main
                                                                                                                  └─ refactor/phase-5-naming-perf
 ```
 
-The ARCH-2 milestone in step 15 is still open: #84 configures wall faces for `BiofilmDetachment`, but the other rules' axes and keys are not yet unified.
+The ARCH-2 milestone in step 15 is partly done: walls and the flow axis are set once per experiment since [#95](https://github.com/MaruStalmach/Cellular-Automata/pull/95); the hard-coded keys remain.
 
 Step 19 is being handled in the open [#42](https://github.com/MaruStalmach/Cellular-Automata/pull/42); it is not complete until that PR is merged and its remaining data/licence, provenance and modelling points are settled. With [#41](https://github.com/MaruStalmach/Cellular-Automata/pull/41), `SpontaneousSpawn` only needs `@register_rule` to be usable from configs.
