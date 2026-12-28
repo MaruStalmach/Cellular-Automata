@@ -46,47 +46,56 @@ def test_get_interaction(geometry: Geometry):
     assert rule.get_interaction("A", "B") == -0.5
     assert rule.get_interaction("A", "C") == 0.0  # missing val should default to 0
 
-    # TODO: decide if the interactions should and can be asymmetrical
-    # assert rule.get_interaction("B", "A") == 0.0
+    # coefficients are directional (D1, #88): A -> B says nothing about B -> A
+    assert rule.get_interaction("B", "A") == 0.0
 
 
-@pytest.mark.xfail(
-    reason="D1 in docs/code-quality-plan.md: kill/spawn semantics undecided",
-    strict=True,
-)
-def test_destructive_interaction(geometry: Geometry):
-    """
-    interaction coeff < 0.
-    A should kill Species B ONLY if adjacent
-    """
-    # -1.0 coeff guarantees a kill, so it must happen for every seed
+# D1 (#88): a negative coefficient c(A -> B) kills each B with probability
+# |c| * (A neighbours) / (neighbourhood size); a positive one spawns B only into
+# empty cells next to both an A and a B. D7: a full grid stays full.
+
+
+def test_destructive_interaction_kills_with_probability_per_neighbour(geometry: Geometry):
+    """c = -1 and one A neighbour out of 8: an adjacent B dies 1/8 of the time; a distant B never"""
+    interactions = {"A": {"B": -1.0}, "B": {}, "C": {}}
+    trials = 2000
+    adjacent_deaths = 0
+    for seed in range(trials):
+        rule = SpeciesInteraction(geometry, time_step=1000, interactions=interactions)
+        rule.rng = np.random.default_rng(seed)
+        state = State(geometry=geometry, cell_keys=["A", "B", "C"], dtype=np.uint8)
+        state["A"][2, 2] = 1
+        state["B"][2, 3] = 1  # adjacent to A
+        state["B"][0, 0] = 1  # not adjacent to A
+
+        new_state = rule.apply_state(state)
+
+        assert new_state["A"][2, 2] == 1, "the coefficient is A -> B only, so A is never harmed"
+        assert new_state["B"][0, 0] == 1, f"seed {seed}: a B with no A neighbour died"
+        adjacent_deaths += int(new_state["B"][2, 3] == 0)
+
+    # binomial(2000, 1/8): standard deviation ~0.0074, so +-0.03 is about 4 sigma
+    assert adjacent_deaths / trials == pytest.approx(1 / 8, abs=0.03)
+
+
+def test_destructive_interaction_is_certain_only_when_surrounded(geometry: Geometry):
+    """c = -1 with every neighbour an A gives probability 1"""
     interactions = {"A": {"B": -1.0}, "B": {}, "C": {}}
     for seed in range(20):
         rule = SpeciesInteraction(geometry, time_step=1000, interactions=interactions)
         rule.rng = np.random.default_rng(seed)
         state = State(geometry=geometry, cell_keys=["A", "B", "C"], dtype=np.uint8)
-
-        state["A"][2, 2] = 1
-
-        state["B"][2, 3] = 1  # B adjeecent to A
-        state["B"][0, 0] = 1  # B not adjecent to A
+        state["A"][1:4, 1:4] = 1
+        state["A"][2, 2] = 0
+        state["B"][2, 2] = 1
 
         new_state = rule.apply_state(state)
 
-        assert new_state["A"][2, 2] == 1
-        assert new_state["B"][2, 3] == 0, f"seed {seed}: adjacent B survived"
-        assert new_state["B"][0, 0] == 1
+        assert new_state["B"][2, 2] == 0, f"seed {seed}: surrounded B survived"
 
 
-@pytest.mark.xfail(
-    reason="D1 in docs/code-quality-plan.md: kill/spawn semantics undecided",
-    strict=True,
-)
-def test_symbiotic_interaction(geometry: Geometry, base_state: State):
-    """
-    interaction coeff > 0.
-    A causes B spawning in the neighbourhood
-    """
+def test_symbiotic_interaction_spawns_only_into_empty_cells(geometry: Geometry, base_state: State):
+    """c = +1: B appears in every empty cell next to both an A and a B, and never replaces A"""
     interactions = {"A": {"B": 1.0}, "B": {}, "C": {}}
     rule = SpeciesInteraction(geometry, time_step=1000, interactions=interactions)
     rule.rng = np.random.default_rng(0)
@@ -94,23 +103,30 @@ def test_symbiotic_interaction(geometry: Geometry, base_state: State):
     base_state["A"][2, 2] = 1
     base_state["B"][1, 1] = 1
 
-    initial_b_count = np.sum(base_state["B"])
     new_state = rule.apply_state(base_state)
-    final_b_count = np.sum(new_state["B"])
 
-    assert initial_b_count < final_b_count
+    # without spawn_claim_scale every claimed empty cell is filled; the only empty
+    # cells next to both (2, 2) and (1, 1) are (1, 2) and (2, 1)
+    assert sorted(map(tuple, np.argwhere(new_state["B"]).tolist())) == [(1, 1), (1, 2), (2, 1)]
+    assert new_state["A"][2, 2] == 1, "a spawn must not overwrite an occupied cell"
+    assert not np.any((new_state["A"] == 1) & (new_state["B"] == 1))
+    assert new_state["B"][0, 0] == 0, "B can't appear without an A neighbour"
 
-    # A is supposed to be overwritten by B
-    assert new_state["A"][2, 2] == 0
-    assert new_state["B"][2, 2] == 1
 
-    # ensure one cell is occupied only by one cell type
-    are_overlaping = (new_state["A"] == 1) & (new_state["B"] == 1)
-    assert not np.any(are_overlaping)
+def test_full_grid_stays_full(geometry: Geometry, base_state: State):
+    """D7: with every cell occupied, positive interactions can't place anything"""
+    interactions = {"A": {"B": 1.0}, "B": {"A": 1.0}, "C": {}}
+    rule = SpeciesInteraction(geometry, time_step=1000, interactions=interactions)
+    rule.rng = np.random.default_rng(0)
 
-    assert (
-        new_state["B"][0, 0] == 0
-    )  # TODO: consider if B can spawn somewhere (outside neighbourhood)else without A
+    checkerboard = (np.indices(geometry.size).sum(axis=0) % 2).astype(np.uint8)
+    base_state["A"] = checkerboard
+    base_state["B"] = 1 - checkerboard
+
+    new_state = rule.apply_state(base_state)
+
+    np.testing.assert_array_equal(new_state["A"], checkerboard)
+    np.testing.assert_array_equal(new_state["B"], 1 - checkerboard)
 
 
 def test_no_interaction_preserves_state(geometry: Geometry, base_state: State):
