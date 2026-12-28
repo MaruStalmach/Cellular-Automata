@@ -7,7 +7,12 @@ from cellular_automata.State import State
 
 @register_rule
 class GutDrift(Rule):
-    """periodically moves floating bacteria down the z-axis and flushes some of the biofilm down the z-axis
+    """Moves floating bacteria along the flow axis by `drift_speed` cells per call.
+
+    The flow axis is the rule's `flow_axis`, else the config's `sim.flow_axis`, else the
+    last axis (z in 3D). A positive `drift_speed` moves towards higher indices. On a
+    non-periodic flow axis, cells pushed past the end leave the grid; on a periodic one
+    they wrap around.
 
     Species and target keys may have several layers. A cell floats when any layer of
     the target key is set, and is attached when any layer of a species key is set and
@@ -23,18 +28,20 @@ class GutDrift(Rule):
         drift_speed: int,
         species_keys: list,
         target_key: str = "floating_bacteria",
+        flow_axis: str | None = None,
     ):
         super().__init__(geometry, time_step)
         require_3d(type(self).__name__, geometry)
         self.drift_speed = drift_speed
         self.species_keys = species_keys
         self.target_key = target_key  # target key for the layer to be drifted
+        self.flow_axis = geometry.resolve_flow_axis(flow_axis, "GutDrift")
 
         self.required_keys.append(target_key)
         self.required_keys.extend(species_keys)
 
-    def _shift_z(self, grid: np.ndarray) -> np.ndarray:
-        axis = self.geometry.ndim - 1
+    def _shift_along_flow(self, grid: np.ndarray) -> np.ndarray:
+        axis = self.flow_axis
 
         if axis in self.geometry.periodic_dims:
             return np.roll(grid, shift=self.drift_speed, axis=axis)
@@ -68,7 +75,7 @@ class GutDrift(Rule):
         for sp in self.species_keys:
             attached_mask |= self._cell_mask(state[sp].astype(bool)) & ~floating_mask
 
-        shifted_floating_mask = self._shift_z(floating_mask.astype(np.uint8)).astype(bool)
+        shifted_floating_mask = self._shift_along_flow(floating_mask.astype(np.uint8)).astype(bool)
         surviving_floating_mask = shifted_floating_mask & ~attached_mask
 
         for species_key in self.species_keys:
@@ -86,7 +93,7 @@ class GutDrift(Rule):
             floating_species = np.where(mask, grid, 0)
             attached_species = np.where(mask, 0, grid)
 
-            shifted_floating_species = self._shift_z(floating_species)
+            shifted_floating_species = self._shift_along_flow(floating_species)
             surviving_shifted_species = np.where(survive_mask, shifted_floating_species, 0)
 
             state[species_key] = np.maximum(attached_species, surviving_shifted_species)
@@ -94,7 +101,7 @@ class GutDrift(Rule):
         if target_grid.ndim == floating_mask.ndim + 1:
             # a layered target key moves like a species key, keeping which layers are set;
             # it is 0 outside floating cells, so the whole grid can be shifted
-            shifted_target = self._shift_z(target_grid.astype(bool))
+            shifted_target = self._shift_along_flow(target_grid.astype(bool))
             surviving_target = surviving_floating_mask[..., None] & shifted_target
             state[self.target_key] = surviving_target.astype(target_grid.dtype)
         else:

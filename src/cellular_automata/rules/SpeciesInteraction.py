@@ -14,6 +14,30 @@ InteractionConfig = Dict[str, Dict[str, float]]
 
 @register_rule
 class SpeciesInteraction(Rule):
+    """Species harm or help each other through their neighbours.
+
+    ``interactions[A][B]`` is the coefficient ``c`` of A's effect on B. Coefficients are
+    directional: ``c(A -> B)`` says nothing about ``c(B -> A)``, and a missing entry is 0.
+    Every call, for each pair:
+
+    - **c < 0 (A harms B):** each B dies with probability
+      ``|c| * (A neighbours) / (neighbourhood size)``. With ``c = -1`` and one A among 26
+      Moore neighbours that is about 4 %; only a B surrounded by A dies for certain.
+    - **c > 0 (A helps B):** every *empty* cell with at least one A and one B neighbour
+      gets a claim of ``c * (A neighbours)`` for B. Spawns never replace an occupied cell,
+      and B can't appear where there is no A nearby.
+
+    Deaths are applied first, but a cell freed by a death this call is not refilled
+    until the next call. Each claimed empty cell goes to the species with the largest
+    claim (random tie-break). With ``spawn_claim_scale=None`` it is always filled;
+    otherwise it is filled with probability ``claim / spawn_claim_scale`` (capped at 1).
+
+    A grid with no empty cells stays full: once every cell is occupied, only deaths
+    (here or in other rules) change the community.
+
+    These semantics are decisions D1 and D7 in ``docs/code-quality-plan.md`` (#88).
+    """
+
     def __init__(
         self,
         geometry: Geometry,
