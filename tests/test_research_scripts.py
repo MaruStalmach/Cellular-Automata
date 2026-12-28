@@ -10,8 +10,19 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cellular_automata.config.Parser import load_config
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "research" / "bioreactor" / "scripts"
+
+
+BIOREACTOR_CONFIGS = REPO_ROOT / "research/bioreactor/configs"
+
+
+def _copy_config(name: str, destination: Path) -> None:
+    """Copy configs/<name>.json and the base.json it extends into `destination`."""
+    shutil.copy(BIOREACTOR_CONFIGS / f"{name}.json", destination)
+    shutil.copy(BIOREACTOR_CONFIGS / "base.json", destination)
 
 
 def _screening(monkeypatch, tmp_path: Path):
@@ -20,7 +31,7 @@ def _screening(monkeypatch, tmp_path: Path):
     screening = importlib.import_module("screening")
     configs = tmp_path / "configs"
     configs.mkdir(exist_ok=True)
-    shutil.copy(REPO_ROOT / "research/bioreactor/configs/screen.json", configs)
+    _copy_config("screen", configs)
     monkeypatch.setattr(screening, "STUDY_DIR", tmp_path)
     return screening
 
@@ -148,7 +159,7 @@ def _common(monkeypatch):
 
 def test_load_interactions_reads_the_species_interaction_rule(monkeypatch):
     common = _common(monkeypatch)
-    config = json.loads((REPO_ROOT / "research/bioreactor/configs/screen.json").read_text())
+    config = load_config(BIOREACTOR_CONFIGS / "screen.json")
     (expected,) = [
         r["args"]["interactions"] for r in config["rules"] if r["name"] == "SpeciesInteraction"
     ]
@@ -438,7 +449,7 @@ def test_screening_tracker_records_every_measurement_time(
 ):
     """Every measurement time falls on a step the thinned tracker records."""
     screening = _screening(monkeypatch, tmp_path)
-    shutil.copy(REPO_ROOT / f"research/bioreactor/configs/{config_name}.json", tmp_path / "configs")
+    _copy_config(config_name, tmp_path / "configs")
     path = screening.save_screening_config({}, run_no=1, config_name=config_name, seed=1)
     ca_sim, _ = screening.parse_json(path)  # builds the simulation, doesn't run it
     record_every = ca_sim.tracker.record_every
@@ -612,7 +623,7 @@ def _fake_bo_main(monkeypatch, tmp_path, fail_after=None):
     """
     bo = _bo(monkeypatch, tmp_path)
     configs = tmp_path / "configs"
-    shutil.copy(REPO_ROOT / "research/bioreactor/configs/bo.json", configs)
+    _copy_config("bo", configs)
     monkeypatch.setattr(bo, "CONFIGS_DIR", configs)
     common = sys.modules["bioreactor_common"]
     monkeypatch.setattr(
@@ -720,15 +731,17 @@ def test_resume_refuses_other_settings(monkeypatch, tmp_path, changed, key):
     assert points == []
 
 
-def test_resume_refuses_a_changed_base_config(monkeypatch, tmp_path):
+@pytest.mark.parametrize("changed_file", ["bo.json", "base.json"])
+def test_resume_refuses_a_changed_base_config(monkeypatch, tmp_path, changed_file):
+    """The hash covers the resolved config, so a change in the base it extends counts too."""
     results = tmp_path / "bo.csv"
     options = ["--results", str(results), "--initial-runs", "1", "--bo-runs", "0"]
     bo, _ = _fake_bo_main(monkeypatch, tmp_path)
     bo.main(options)
     bo, points = _fake_bo_main(monkeypatch, tmp_path)
-    config_path = tmp_path / "configs" / "bo.json"
+    config_path = tmp_path / "configs" / changed_file
     config = json.loads(config_path.read_text())
-    config["sim"]["seed"] = config["sim"].get("seed", 0) + 1
+    config.setdefault("sim", {})["seed"] = 12345
     config_path.write_text(json.dumps(config))
 
     with pytest.raises(SystemExit, match="config_sha256"):

@@ -188,6 +188,7 @@ Simulations are configured with JSON files and built by `cellular_automata.confi
 | `rules` | yes | One entry per rule: `name` (the rule class) and `args` (constructor arguments; every rule needs `time_step`, a finite number > 0) |
 | `tracker` | no | Records the state and saves it to `output_files/tracked_simulations/<save_as>.npz` at `max_steps`. `args.keys` picks the keys (default: all); `args.record_every: N` records every Nth step (default 1), plus the first and last |
 | `renderer` | when `render` is true | `key` to display, `window_size`, and an optional `callback` (`Callback`, `ReduceCallback`, `MultiKeyCallback`) with `args` |
+| `extends` | no | Path of a base config (relative to this one) to start from; this config then lists only its differences. Objects merge key by key, `rules` and `state_keys` entries merge by `name` (new names are added at the end), and anything else replaces the base value. See `research/bioreactor/configs/base.json` and the configs that extend it |
 
 Example configuration:
 

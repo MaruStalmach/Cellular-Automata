@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 from bioreactor_common import CONFIGS_DIR, STUDY_DIR, load_interactions
 
-from cellular_automata.config.Parser import parse_json
+from cellular_automata.config.Parser import load_config, parse_json
 from cellular_automata.Sim import resolve_seed
 
 SAMPLE_RUNS = 12
@@ -184,7 +184,7 @@ def save_screening_config(
 ):
     """Write `configs/screening_runs/<run_dir>/<config_name>_<run_no>.json` for one scoring run.
 
-    The config is `configs/<config_name>.json` with `interactions`, `seed` (if given) as
+    The config is `configs/<config_name>.json` (with `extends` resolved) with `interactions`, `seed` (if given) as
     `sim.seed`, and a tracker that records only BACTERIA_KEYS every RECORD_EVERY steps.
     `run_no` is any label that makes the file name unique, e.g. `"3_seed7"`, and
     `run_dir` an optional subfolder that keeps one run's configs apart from another's.
@@ -193,9 +193,8 @@ def save_screening_config(
     config_dir = base_dir / "screening_runs" / run_dir
     config_dir.mkdir(parents=True, exist_ok=True)
 
-    template_path = base_dir / f"{config_name}.json"
-    with open(template_path, "r", encoding="utf-8") as f:
-        config = json.load(f)
+    # resolved, so the written config is complete and doesn't depend on its base
+    config = load_config(base_dir / f"{config_name}.json")
 
     for rule in config.get("rules", []):
         if rule.get("name") == "SpeciesInteraction":

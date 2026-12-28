@@ -40,7 +40,7 @@ from screening import (
     save_screening_config,
 )
 
-from cellular_automata.config.Parser import parse_json
+from cellular_automata.config.Parser import load_config, parse_json
 
 BIO_NUMBER = 4
 BASE_CONFIG = "bo"
@@ -293,9 +293,9 @@ def run_settings(args: argparse.Namespace) -> dict:
     `--initial-runs` and `--bo-runs` only decide how many points are scored, so a run can
     be resumed with more of them.
     """
-    with open(CONFIGS_DIR / f"{args.config}.json", encoding="utf-8") as file:
-        # canonical JSON, so reformatting the file doesn't change the hash
-        canonical = json.dumps(json.load(file), sort_keys=True)
+    # the resolved config as canonical JSON, so reformatting the file, or moving shared
+    # settings into the base it extends, doesn't change the hash
+    canonical = json.dumps(load_config(CONFIGS_DIR / f"{args.config}.json"), sort_keys=True)
     settings = {
         "config": args.config,
         "config_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),

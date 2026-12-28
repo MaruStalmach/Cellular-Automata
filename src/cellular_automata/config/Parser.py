@@ -76,6 +76,78 @@ def resolve_random_func(name: str, rng: np.random.Generator) -> Callable:
     return func
 
 
+# top-level lists whose entries an extending config matches by "name"
+NAMED_LISTS = ("rules", "state_keys")
+
+
+def load_config(filename) -> dict:
+    """Load a JSON config, resolving `"extends"` (decision D5, #90).
+
+    A config with `"extends": "<path>"` (relative to its own folder) starts from that
+    config, itself resolved first, and overrides it:
+
+    - objects merge key by key, recursively, keeping the base's key order
+    - in `rules` and `state_keys`, an entry is matched to the base entry with the same
+      `name` and merged into it; an entry with a new name is added at the end
+    - anything else (numbers, strings, other lists) replaces the base value
+
+    The result has no `"extends"` key.
+    """
+    return _load_config(Path(filename), ())
+
+
+def _load_config(path: Path, chain: tuple[Path, ...]) -> dict:
+    path = path.resolve()
+    if path in chain:
+        cycle = " -> ".join(p.name for p in (*chain, path))
+        raise ValueError(f"config extends itself: {cycle}")
+    if not path.is_file():
+        raise FileNotFoundError(f"Config file not found: {path}")
+    with open(path, "r", encoding="utf-8") as file:
+        data = json.load(file)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name}: a config must be a JSON object")
+    base_name = data.pop("extends", None)
+    if base_name is None:
+        return data
+    if not isinstance(base_name, str):
+        raise ValueError(f"{path.name}: extends must be a file path, got {base_name!r}")
+    base = _load_config(path.parent / base_name, (*chain, path))
+    return _merge(base, data, where=path.name)
+
+
+def _merge(base, override, where: str):
+    if isinstance(base, dict) and isinstance(override, dict):
+        merged = dict(base)
+        for key, value in override.items():
+            if key in merged and key in NAMED_LISTS:
+                merged[key] = _merge_named(merged[key], value, f"{where}: {key}")
+            elif key in merged:
+                merged[key] = _merge(merged[key], value, f"{where}: {key}")
+            else:
+                merged[key] = value
+        return merged
+    return override
+
+
+def _merge_named(base: list, override: list, where: str) -> list:
+    if not (isinstance(base, list) and isinstance(override, list)):
+        raise ValueError(f"{where} must be a list in both configs")
+    merged = list(base)
+    for entry in override:
+        name = entry.get("name") if isinstance(entry, dict) else None
+        if name is None:
+            raise ValueError(f"{where}: every entry of an extending config needs a name")
+        matches = [i for i, b in enumerate(merged) if isinstance(b, dict) and b.get("name") == name]
+        if len(matches) > 1:
+            raise ValueError(f"{where}: the base has {len(matches)} entries named {name!r}")
+        if matches:
+            merged[matches[0]] = _merge(merged[matches[0]], entry, f"{where}[{name}]")
+        else:
+            merged.append(entry)
+    return merged
+
+
 def parse_json(filename) -> tuple[CellularAutomaton, "CARenderer | None"]:
     """Build a simulation, and its renderer if `sim.render` is true, from a JSON config.
 
@@ -90,8 +162,7 @@ def parse_json(filename) -> tuple[CellularAutomaton, "CARenderer | None"]:
             "current directory, e.g. configs/examples/demo.json"
         )
 
-    with open(config_path, "r") as file:
-        data = json.load(file)
+    data = load_config(config_path)
 
     if not data["sim"].get("render", False):
         return build_simulation(data), None
